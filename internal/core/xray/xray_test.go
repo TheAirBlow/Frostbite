@@ -100,3 +100,27 @@ func TestRealityXverReachesTheConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestOutboundMuxOnlyOnMuxableProtocols(t *testing.T) {
+	mux := &spec.Mux{Enabled: true, Concurrency: 4}
+	for _, tc := range []struct {
+		proto string
+		want  bool
+	}{
+		{spec.ProtoTrojan, true},
+		{spec.ProtoShadowsocks, true},
+		{spec.ProtoSOCKS, false},
+	} {
+		o, err := OutboundFor(spec.Upstream{
+			Protocol: tc.proto, Address: "example.com", Port: 443, Password: "pw",
+			Options: spec.Options{Mux: mux},
+		}, "proxy")
+		if err != nil {
+			t.Fatalf("%s: %v", tc.proto, err)
+		}
+		_, has := o["mux"]
+		if has != tc.want {
+			t.Fatalf("%s: mux present = %v, want %v", tc.proto, has, tc.want)
+		}
+	}
+}

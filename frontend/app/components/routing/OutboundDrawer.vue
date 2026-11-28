@@ -54,6 +54,15 @@
       <div class="divider my-0">{{ $t('Security') }}</div>
       <SchemaForm v-model="upSecurity" :fields="clientSecurity" prefix="upstream.security." :context="{ protocol: form.upstream.protocol }" />
       <SchemaForm v-model="upOptions" :fields="optionFields" prefix="upstream.options." :context="{ protocol: form.upstream.protocol }" />
+      <template v-if="muxable">
+        <div class="divider my-0">{{ $t('Multiplexing') }}</div>
+        <ToggleRow :model-value="!!mux?.enabled" label="Multiplex" :hint="daemon?.kind === 'xray' ? 'Many streams over one connection, using Xray Mux.Cool.' : 'Many streams over one connection.'" @update:model-value="setMux({ enabled: $event })" />
+        <div v-if="mux?.enabled" class="grid gap-3 sm:grid-cols-3">
+          <FormField v-if="daemon?.kind !== 'xray'" label="Protocol" name="upstream.options.mux.protocol" hint="sing-box multiplexing only."><select class="select w-full" :value="mux.protocol || 'h2mux'" @change="setMux({ protocol: ($event.target as HTMLSelectElement).value })"><option value="h2mux">{{ $t('h2mux') }}</option><option value="smux">{{ $t('smux') }}</option><option value="yamux">{{ $t('yamux') }}</option></select></FormField>
+          <FormField label="Streams per connection" name="upstream.options.mux.concurrency" :hint="daemon?.kind === 'xray' ? 'Xray uses 8 when empty.' : 'Empty leaves it to the client.'"><input type="number" min="0" max="1024" class="input w-full" :value="mux.concurrency || ''" placeholder="8" @input="setMux({ concurrency: Number(($event.target as HTMLInputElement).value) || 0 })"></FormField>
+          <ToggleRow v-if="daemon?.kind !== 'xray'" :model-value="!!mux.padding" label="Padding" hint="sing-box multiplexing only." @update:model-value="setMux({ padding: $event })" />
+        </div>
+      </template>
     </template>
 
     <template v-else-if="mode === 'warp'">
@@ -84,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Inbound, Outbound, PanelNode, Schema, SchemaField, Upstream } from '~/types/api'
+import type { Daemon, Inbound, Mux, Outbound, PanelNode, Schema, SchemaField, Upstream } from '~/types/api'
 
 const props = defineProps<{ id: number | null }>()
 const emit = defineEmits<{ title: [m: { title: string, subtitle?: string }], done: [] }>()
@@ -117,6 +126,14 @@ const upOptions = computed({ get: () => form.upstream!.options as Record<string,
 const clientSecurity = computed<SchemaField[]>(() => (schema.value?.security ?? []).filter(f => !['cert_path', 'key_path', 'ech_key'].includes(f.path) && !f.path.startsWith('reality.private')))
 const optionFields = computed<SchemaField[]>(() => (schema.value?.options ?? []).filter(f => !f.path.startsWith('mux') && !f.path.startsWith('fragment') && f.show?.protocol?.includes(form.upstream?.protocol ?? '')))
 
+const daemon = computed<Daemon | null>(() => nodes.value.flatMap(n => n.daemons).find(d => d.id === form.daemon_id) ?? null)
+const mux = computed(() => (form.upstream?.options.mux ?? null) as Mux | null)
+function setMux(patch: Partial<Mux>) {
+  form.upstream!.options = { ...form.upstream!.options, mux: { enabled: false, ...mux.value, ...patch } }
+}
+// only cores that multiplex outbound connections, and only protocols they can carry
+const muxable = computed(() => ['xray', 'singbox'].includes(daemon.value?.kind ?? '') && ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(form.upstream?.protocol ?? ''))
+
 const inboundsOf = (daemonId: number) => inbounds.value.filter(i => i.daemon_id === daemonId && i.protocol !== 'forward')
 
 const formApi = useForm(() => (ready.value ? form : null), (f) => {
@@ -131,6 +148,8 @@ const formApi = useForm(() => (ready.value ? form : null), (f) => {
     e['upstream.port'] = checkPort(u.port)
     if (['vless', 'vmess', 'tuic'].includes(u.protocol)) e['upstream.uuid'] = checkRequired(u.uuid, 'A UUID is required') ?? (/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(u.uuid ?? '') ? undefined : 'That is not a UUID')
     else if (!['socks', 'http'].includes(u.protocol)) e['upstream.password'] = checkRequired(u.password, 'A password is required')
+    const mx = u.options.mux as Mux | null | undefined
+    if (mx?.enabled && mx.concurrency) e['upstream.options.mux.concurrency'] = checkInt(mx.concurrency, 0, 1024)
   }
   return problems(e)
 })

@@ -101,10 +101,19 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 		return nil, fmt.Errorf("protocol %s is not supported by xray", u.Protocol)
 	}
 	m["streamSettings"] = streamSettings(u.Transport, u.Security, false)
-	if u.Options.Mux != nil && u.Options.Mux.Enabled {
+	if u.Options.Mux != nil && u.Options.Mux.Enabled && muxable(u.Protocol) {
 		m["mux"] = map[string]any{"enabled": true, "concurrency": cmp.Or(u.Options.Mux.Concurrency, 8)}
 	}
 	return m, nil
+}
+
+// muxable reports whether Xray applies Mux.Cool to the protocol.
+func muxable(proto string) bool {
+	switch proto {
+	case spec.ProtoVLESS, spec.ProtoVMess, spec.ProtoTrojan, spec.ProtoShadowsocks:
+		return true
+	}
+	return false
 }
 
 // wireguard renders a WireGuard exit.
