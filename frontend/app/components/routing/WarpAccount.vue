@@ -1,5 +1,5 @@
 <template>
-  <div class="bg-base-100 border-base-300 flex flex-col gap-3 rounded-xl border p-3">
+  <div class="bg-base-100 border-line flex flex-col gap-3 rounded-xl border p-3">
     <div class="flex items-center gap-2">
       <Icon name="fa6-solid:cloud" size="15" class="text-primary" />
       <p class="font-medium">Cloudflare WARP</p>

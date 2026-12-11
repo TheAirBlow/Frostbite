@@ -7,15 +7,8 @@
     <!-- settings -->
     <FormScope v-if="tab === 'settings' && sub" :form="subForm">
     <form class="grid gap-4 xl:grid-cols-2" novalidate @submit.prevent="saveSub()">
-      <Section :title="$t('Profile')">
-        <div class="flex flex-col gap-3">
-          <FormField label="Title" name="title" hint="Shown by apps as the name of the profile."><input v-model="sub.title" class="input w-full"></FormField>
-          <FormField label="Announcement" name="announce" hint="A short message some apps show at the top."><textarea v-model="sub.announce" class="textarea w-full" rows="2" /></FormField>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <FormField label="Support link" name="support_url"><input v-model="sub.support_url" class="input w-full" :placeholder="$t('https://t.me/…')"></FormField>
-            <FormField label="Web page link" name="web_page_url" hint="Apps with a button for it open this."><input v-model="sub.web_page_url" class="input w-full"></FormField>
-          </div>
-        </div>
+      <Section :title="$t('Profile')" class="xl:col-span-2">
+        <SubOverrideFields v-model="sub" />
       </Section>
       <Section :title="$t('Behaviour')">
         <div class="flex flex-col gap-1">
@@ -23,58 +16,50 @@
             <select v-model="sub.default_format" class="select w-full"><option value="auto">{{ $t('Guess from the app name') }}</option><option v-for="f in formats" :key="f" :value="f">{{ formatLabels[f] ?? f }}</option></select>
           </FormField>
           <FormField label="Refresh every (hours)" name="update_hours" hint="How often apps are asked to re-fetch."><input v-model.number="sub.update_hours" type="number" min="1" class="input w-28"></FormField>
-          <FormField label="Turnable apps" name="turnable_agents" hint="Apps with these user agents get turnable:// links only.">
-            <ChipInput v-model="sub.turnable_agents" :placeholder="$t('Turnable-Android')" spaces />
-          </FormField>
           <ToggleRow v-model="sub.notice_profiles" label="Tell inactive users why" hint="Expired and disabled users get one profile named after the reason." />
+          <ToggleRow v-model="sub.allow_no_hwid" label="Allow apps without a device id" hint="Many apps send none, so users with a device limit can't use them. Allowed apps are not counted against the limit." />
           <ToggleRow v-model="sub.hide_bridges" label="Hide relay profiles" hint="Keeps subscriptions short by leaving out hosts that go through relays." />
         </div>
       </Section>
-      <Section :title="$t('User page look')" hint="What people see at /u/their-link." class="xl:col-span-2">
-        <div class="grid gap-4 md:grid-cols-2">
-          <div class="flex flex-col gap-3">
-            <FormField label="Logo" name="logo_url" hint="An https address, or paste an image as a data url. Empty keeps the snowflake."><input v-model="sub.logo_url" class="input w-full font-mono text-xs" :placeholder="$t('https://example.com/logo.png')"></FormField>
-            <FormField label="Accent colour" name="accent">
-              <div class="flex items-center gap-2">
-                <input type="color" class="size-9 cursor-pointer rounded-lg border-0 bg-transparent" :value="sub.accent || '#7cc8f7'" @input="sub.accent = ($event.target as HTMLInputElement).value">
-                <input v-model="sub.accent" class="input input-sm w-28 font-mono" :placeholder="$t('#7cc8f7')">
-                <button v-if="sub.accent" type="button" class="btn btn-sm" @click="sub.accent = ''">{{ $t('Reset') }}</button>
-              </div>
+      <Section :title="$t('Routing in apps')" hint="What Happ, Throne, Clash, sing-box and Xray configs send directly, through the proxy or nowhere.">
+        <div class="flex flex-col gap-2">
+          <ToggleRow v-model="sub.client_routing.enabled" label="Send routing rules to apps" />
+          <template v-if="sub.client_routing.enabled">
+            <ToggleRow v-model="sub.client_routing.default_direct" label="Everything else goes directly" hint="Only the proxied lists use the proxy." />
+            <FormField v-for="f in routingLists" :key="f.key" :label="f.label" :name="`client_routing.${f.key}`" :hint="f.hint">
+              <ChipInput :model-value="sub.client_routing[f.key] ?? []" :placeholder="f.placeholder" @update:model-value="sub.client_routing[f.key] = $event" />
             </FormField>
-            <FormField label="Footer" name="footer" hint="A line under the page: a link to your site, terms, a contact. Up to 500 characters."><input v-model="sub.footer" class="input w-full"></FormField>
-          </div>
-          <div class="bg-base-100 border-base-300 flex flex-col items-center justify-center gap-3 rounded-xl border p-5" :style="sub.accent ? { '--color-primary': sub.accent } : {}">
-            <img v-if="sub.logo_url" :src="sub.logo_url" alt="" class="size-14 rounded-2xl object-contain">
-            <span v-else class="grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-primary/90 to-secondary/90 text-primary-content"><Icon name="fa6-solid:snowflake" size="26" /></span>
-            <p class="font-display text-xl font-semibold">{{ sub.title || 'Your title' }}</p>
-            <button type="button" class="btn btn-primary btn-sm">{{ $t('Add to app') }}</button>
-            <p v-if="sub.footer" class="text-base-content/50 text-xs">{{ sub.footer }}</p>
-          </div>
+          </template>
         </div>
+      </Section>
+      <Section :title="$t('User page look')" hint="What people see when they open their link in a browser." class="xl:col-span-2">
+        <SubPageLook v-model="sub" />
       </Section>
       <div class="flex flex-col items-end gap-2 xl:col-span-2"><FormBanner class="w-full" /><button class="btn btn-primary" :disabled="saving">{{ $t('Save settings') }}</button></div>
     </form>
     </FormScope>
 
     <!-- clients -->
-    <div v-else-if="tab === 'clients'" class="grid items-start gap-4 xl:grid-cols-2">
+    <div v-else-if="tab === 'clients'" class="grid gap-4 xl:grid-cols-2">
+      <Section :title="$t('Try a user agent')" hint="See which format an app would be given." class="xl:col-span-2">
+        <div class="flex flex-wrap items-center gap-3">
+          <input v-model="tryUa" class="input min-w-0 flex-1 font-mono" :placeholder="$t('ClashMeta/1.18')" :aria-label="$t('Try a user agent')">
+          <span class="badge badge-lg" :class="tryUa ? 'badge-primary badge-soft' : 'badge-ghost'">{{ tryUa ? formatLabels[tryFormat] ?? tryFormat : '—' }}</span>
+        </div>
+      </Section>
+
       <Section :title="$t('Client rules')" hint="The first rule whose pattern matches the app's user agent decides the format.">
         <template #actions><button class="btn btn-sm btn-soft btn-primary" @click="newRule()"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add') }}</button></template>
         <div class="flex flex-col gap-2">
           <SubRuleRow v-for="r in rules ?? []" :key="r.id" :rule="r" :templates="templates ?? []" :formats="formats" @changed="refreshRules" />
           <p v-if="!rules?.length" class="text-base-content/50 text-sm">{{ $t('No custom rules. Common apps are detected automatically.') }}</p>
         </div>
-        <div class="bg-base-100 border-base-300 mt-4 rounded-xl border p-3">
-          <p class="mb-1 text-sm font-medium">{{ $t('Try a user agent') }}</p>
-          <input v-model="tryUa" class="input w-full font-mono" :placeholder="$t('ClashMeta/1.18')">
-          <p v-if="tryUa" class="mt-1 text-sm">→ <span class="badge badge-primary badge-soft">{{ tryFormat }}</span></p>
-        </div>
       </Section>
 
       <Section :title="$t('Templates')" hint="JSON merged over the generated config.">
         <template #actions><button class="btn btn-sm btn-soft btn-primary" @click="editTemplate = { id: 0, name: '', format: 'singbox', patch: {} }"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add') }}</button></template>
         <div class="flex flex-col gap-2">
-          <button v-for="t in templates ?? []" :key="t.id" class="bg-base-100 border-base-300 hover:border-primary/50 flex items-center gap-3 rounded-xl border p-3 text-left transition" @click="openTemplate(t)">
+          <button v-for="t in templates ?? []" :key="t.id" class="bg-base-100 border-line hover:border-primary/50 flex items-center gap-3 rounded-xl border p-3 text-left transition" @click="openTemplate(t)">
             <Icon name="fa6-solid:file-code" size="14" class="text-primary" />
             <div class="min-w-0 flex-1"><p class="font-medium">{{ t.name }}</p><p class="text-base-content/50 text-xs">{{ t.format }} · {{ Object.keys(t.patch).length }} keys</p></div>
           </button>
@@ -142,8 +127,21 @@ const formatLabels: Record<string, string> = { links: 'Share links (base64)', ra
 const { data: settings } = useAsyncData('settings', () => useApi<{ subscription: SubSettings }>('/settings'))
 const sub = ref<SubSettings | null>(null)
 watch(settings, (s) => {
-  if (s && !sub.value) sub.value = { ...s.subscription }
+  if (!s || sub.value) return
+  const loaded = structuredClone(toRaw(s.subscription))
+  sub.value = { ...loaded, page_links: loaded.page_links ?? [], page_apps: loaded.page_apps ?? [] }
 }, { immediate: true })
+type RoutingList = 'direct_domains' | 'direct_ips' | 'proxy_domains' | 'proxy_ips' | 'block_domains' | 'block_ips'
+const domainHint = 'example.com, full:, keyword:, regexp: or geosite:'
+const ipHint = 'An address, a CIDR or geoip:'
+const routingLists: { key: RoutingList, label: string, hint: string, placeholder: string }[] = [
+  { key: 'direct_domains', label: 'Direct domains', hint: domainHint, placeholder: 'geosite:cn' },
+  { key: 'direct_ips', label: 'Direct addresses', hint: ipHint, placeholder: 'geoip:cn' },
+  { key: 'proxy_domains', label: 'Proxied domains', hint: domainHint, placeholder: 'geosite:google' },
+  { key: 'proxy_ips', label: 'Proxied addresses', hint: ipHint, placeholder: '1.1.1.1' },
+  { key: 'block_domains', label: 'Blocked domains', hint: domainHint, placeholder: 'geosite:category-ads-all' },
+  { key: 'block_ips', label: 'Blocked addresses', hint: ipHint, placeholder: '10.0.0.0/8' },
+]
 const subForm = useForm(sub, (v) => {
   const e: Record<string, Check> = {}
   if (v.support_url) e.support_url = checkUrl(v.support_url)
@@ -152,10 +150,11 @@ const subForm = useForm(sub, (v) => {
   if (v.logo_url && !v.logo_url.startsWith('data:image/')) e.logo_url = checkUrl(v.logo_url)
   if (v.accent) e.accent = checkHexColor(v.accent)
   if (v.footer && v.footer.length > 500) e.footer = 'At most 500 characters'
+  if (v.page_links.some(l => !l.label.trim() || checkUrl(l.url, ['http:', 'https:']) && !/^(tg|mailto):./.test(l.url))) e.page_links = 'Every button needs a label and an http, https, tg or mailto address'
   return problems(e)
 }, { provide: false })
 const { loading: saving, run: saveSub } = useAsyncAction(async () => {
-  await useApi('/settings/subscription', { method: 'PUT', body: { ...sub.value } })
+  await useApi('/settings/subscription', { method: 'PUT', body: { ...sub.value, ...overridesBody(sub.value!) } })
 }, 'Saved.', subForm)
 
 const { data: rules, refresh: refreshRules } = useAsyncData('sub-rules', () => useApi<SubRule[]>('/sub/rules'))
@@ -179,6 +178,7 @@ const tryFormat = computed(() => {
     catch { /* a broken pattern just never matches */ }
   }
   const ua = tryUa.value
+  if (/hiddify/i.test(ua)) return 'links'
   if (/clash|mihomo|stash|verge|flclash|koala/i.test(ua)) return 'clash'
   if (/sing-?box|sfa|sfi|sfm|karing/i.test(ua)) return 'singbox'
   return 'links'

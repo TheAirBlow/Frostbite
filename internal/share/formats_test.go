@@ -56,7 +56,7 @@ func byKey(list any, key, value string) any {
 }
 
 func TestSingboxCarriesClientOptions(t *testing.T) {
-	body, err := Render(FormatSingbox, tunedProfiles(), nil)
+	body, err := Render(FormatSingbox, tunedProfiles(), nil, Routing{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestSingboxCarriesClientOptions(t *testing.T) {
 }
 
 func TestXrayCarriesClientOptions(t *testing.T) {
-	body, err := Render(FormatXray, tunedProfiles()[:1], nil)
+	body, err := Render(FormatXray, tunedProfiles()[:1], nil, Routing{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestXrayCarriesClientOptions(t *testing.T) {
 }
 
 func TestClashCarriesClientOptions(t *testing.T) {
-	body, err := Render(FormatClash, tunedProfiles(), nil)
+	body, err := Render(FormatClash, tunedProfiles(), nil, Routing{})
 	if err != nil {
 		t.Fatal(err)
 	}

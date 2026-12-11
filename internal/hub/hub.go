@@ -28,6 +28,8 @@ type Hub struct {
 	certs   map[int64][]link.CertStatus
 	online  map[int64]map[int64][]string // user id -> daemon id -> ips
 
+	Events Events
+
 	// OnBlock is called when a user is cut off for using too many addresses.
 	OnBlock func(userID int64, ips int)
 

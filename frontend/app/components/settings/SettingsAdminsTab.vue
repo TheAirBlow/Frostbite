@@ -22,7 +22,7 @@
         <FormField v-if="edit.role === 'node_admin'" label="Nodes" name="node_ids" required hint="They manage these nodes, their daemons, inbounds and hosts, and who can connect to them." class="gap-2">
           <p v-if="!nodes?.length" class="text-base-content/50 text-sm">{{ $t('There are no nodes yet.') }}</p>
           <div v-else class="surface flex max-h-56 flex-col gap-1 overflow-y-auto p-2">
-            <label v-for="n in nodes" :key="n.id" class="hover:bg-base-300/40 flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5">
+            <label v-for="n in nodes" :key="n.id" class="hover:bg-base-content/5 flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5">
               <input v-model="edit.node_ids" type="checkbox" class="checkbox checkbox-sm checkbox-primary" :value="n.id">
               <span class="min-w-0 flex-1 truncate text-sm">{{ flag(n.country) }} {{ n.name }}</span>
               <span class="text-base-content/50 truncate font-mono text-xs">{{ n.address }}</span>

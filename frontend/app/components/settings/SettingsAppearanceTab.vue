@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-5">
     <Section :title="$t('Theme')">
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-        <button v-for="t in themes" :key="t" class="bg-base-100 border-base-300 hover:border-primary/60 overflow-hidden rounded-xl border text-left transition" :class="{ 'border-primary ring-primary/40 ring-1': colorMode.preference === t }" :data-theme="t" @click="colorMode.preference = t">
+        <button v-for="t in themes" :key="t" class="bg-base-100 border-line hover:border-primary/60 overflow-hidden rounded-xl border text-left transition" :class="{ 'border-primary ring-primary/40 ring-1': colorMode.preference === t }" :data-theme="t" @click="colorMode.preference = t">
           <div class="bg-base-100 text-base-content p-2.5">
             <div class="mb-1.5 flex gap-1"><span class="bg-primary size-3 rounded-full" /><span class="bg-secondary size-3 rounded-full" /><span class="bg-accent size-3 rounded-full" /><span class="bg-neutral size-3 rounded-full" /></div>
             <p class="text-xs font-medium capitalize">{{ t }}</p>

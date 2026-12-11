@@ -6,7 +6,7 @@
       <option v-for="o in field.options" :key="o" :value="o">{{ o ? t(o) : t('(none)') }}</option>
     </select>
     <ChipInput v-else-if="field.type === 'list'" :model-value="(value as string[] | undefined) ?? []" @update:model-value="emit('set', field.path, $event)" />
-    <textarea v-else-if="field.type === 'map'" class="textarea w-full font-mono text-xs" rows="3" :placeholder="t('Header: value')" :value="mapText(value)" @input="emit('set', field.path, parseMap(($event.target as HTMLTextAreaElement).value))" />
+    <textarea v-else-if="field.type === 'map'" class="textarea w-full font-mono text-xs" rows="3" :placeholder="t('Header: value')" :value="draft" @input="typeMap(($event.target as HTMLTextAreaElement).value)" />
     <input v-else-if="field.type === 'number'" type="number" min="0" class="input w-full" :value="(value as number | undefined) || ''" @input="emit('set', field.path, Number(($event.target as HTMLInputElement).value) || 0)">
     <input v-else type="text" class="input w-full" :value="String(value ?? '')" @input="emit('set', field.path, ($event.target as HTMLInputElement).value)">
   </FormField>
@@ -23,6 +23,17 @@ const value = computed(() => props.field.path.split('.').reduce<unknown>((o, k) 
 
 function mapText(v: unknown): string {
   return v && typeof v === 'object' ? Object.entries(v as Record<string, string>).map(([k, x]) => `${k}: ${x}`).join('\n') : ''
+}
+
+// the typed text is kept as is, so a line isn't lost before it has its colon
+const draft = ref(mapText(value.value))
+watch(value, (v) => {
+  if (JSON.stringify(v ?? {}) !== JSON.stringify(parseMap(draft.value))) draft.value = mapText(v)
+})
+
+function typeMap(text: string) {
+  draft.value = text
+  emit('set', props.field.path, parseMap(text))
 }
 
 function parseMap(text: string): Record<string, string> {

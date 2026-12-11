@@ -175,8 +175,5 @@ func dbSetSetting(key string, raw []byte) db.SetSettingParams {
 	return db.SetSettingParams{Key: key, Value: raw}
 }
 
-// dbListAudit builds params for a single audit page.
-func dbListAudit(limit int32) db.ListAuditParams { return db.ListAuditParams{Limit: limit} }
-
 // slogErr logs a non-fatal error from a handler that has already started writing.
 func slogErr(msg string, err error) { slog.Warn(msg, "err", err) }

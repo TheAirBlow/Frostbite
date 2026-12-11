@@ -1,6 +1,6 @@
 <template>
   <div class="min-w-0">
-    <div class="bg-base-300 h-1.5 w-full overflow-hidden rounded-full">
+    <div class="bg-line h-1.5 w-full overflow-hidden rounded-full">
       <div class="h-full rounded-full transition-all" :class="color" :style="{ width: unlimited ? '100%' : `${pct}%`, opacity: unlimited ? 0.25 : 1 }" />
     </div>
     <p v-if="!compact" class="text-base-content/60 mt-1 text-xs">

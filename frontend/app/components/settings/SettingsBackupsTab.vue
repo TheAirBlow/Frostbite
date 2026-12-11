@@ -2,8 +2,8 @@
   <div class="flex flex-col gap-5">
     <Section :title="$t('Back up')">
       <div class="flex flex-wrap gap-2">
-        <a href="/api/backup/download" class="btn btn-primary btn-sm"><Icon name="fa6-solid:download" size="12" /> {{ $t('Download a backup') }}</a>
-        <a href="/api/backup/download?history=1" class="btn btn-sm"><Icon name="fa6-solid:download" size="12" /> {{ $t('With traffic history') }}</a>
+        <a :href="withBase('/api/backup/download')" class="btn btn-primary btn-sm"><Icon name="fa6-solid:download" size="12" /> {{ $t('Download a backup') }}</a>
+        <a :href="withBase('/api/backup/download?history=1')" class="btn btn-sm"><Icon name="fa6-solid:download" size="12" /> {{ $t('With traffic history') }}</a>
         <button class="btn btn-sm" :disabled="creating" @click="create()"><Icon name="fa6-solid:floppy-disk" size="12" /> {{ $t('Save one on the server') }}</button>
       </div>
     </Section>
@@ -11,10 +11,10 @@
     <Section :title="$t('On the server')">
       <Skeleton v-if="!files" :rows="2" :height="44" />
       <div v-else-if="files.length" class="flex flex-col gap-2">
-        <div v-for="f in files" :key="f.name" class="bg-base-100 border-base-300 flex items-center gap-3 rounded-xl border p-3">
+        <div v-for="f in files" :key="f.name" class="bg-base-100 border-line flex items-center gap-3 rounded-xl border p-3">
           <Icon name="fa6-solid:box-archive" size="14" class="text-base-content/50" />
           <div class="min-w-0 flex-1"><p class="truncate font-mono text-xs">{{ f.name }}</p><p class="text-base-content/50 text-xs">{{ formatDateTime(f.created) }} · {{ formatBytes(f.size) }}</p></div>
-          <a :href="`/api/backup/files/${f.name}`" class="btn btn-ghost btn-xs" download><Icon name="fa6-solid:download" size="12" /></a>
+          <a :href="withBase(`/api/backup/files/${f.name}`)" class="btn btn-ghost btn-xs" download><Icon name="fa6-solid:download" size="12" /></a>
           <ConfirmButton class="btn btn-ghost btn-xs text-error" confirm-label="Delete?" @confirmed="remove(f.name)"><Icon name="fa6-solid:trash" size="12" /></ConfirmButton>
         </div>
       </div>
@@ -78,13 +78,13 @@ const { run: saveSchedule } = useAsyncAction(async () => {
 
 const { loading: restoring, run: restore } = useAsyncAction(async () => {
   try {
-    await $fetch('/api/backup/restore', { method: 'POST', body: file.value, headers: { 'Content-Type': 'application/octet-stream' } })
+    await $fetch(withBase('/api/backup/restore'), { method: 'POST', body: file.value, headers: { 'Content-Type': 'application/octet-stream' } })
   }
   catch (e) {
     const err = e as { data?: { detail?: string } }
     throw new ApiError(0, err.data?.detail ?? 'The restore failed.')
   }
   // sessions were part of what got replaced
-  window.location.href = '/login'
+  window.location.href = withBase('/login')
 })
 </script>

@@ -1,7 +1,7 @@
 <template>
   <!-- mobile: bottom tab bar -->
   <nav
-    class="bg-base-200/95 border-base-300 fixed inset-x-0 bottom-0 z-40 grid border-t backdrop-blur transition-transform duration-200 pb-[env(safe-area-inset-bottom)] sm:hidden"
+    class="bg-base-200/95 border-line fixed inset-x-0 bottom-0 z-40 grid border-t backdrop-blur transition-transform duration-200 pb-[env(safe-area-inset-bottom)] sm:hidden"
     :class="hidden ? 'translate-y-[calc(100%_+_1px)]' : ''"
     :style="{ gridTemplateColumns: `repeat(${mobileMain.length + 1}, minmax(0, 1fr))` }"
   >
@@ -14,7 +14,7 @@
         <Icon name="fa6-solid:ellipsis" size="18" />
         {{ t('nav.more') }}
       </button>
-      <ul tabindex="0" class="dropdown-content menu bg-base-200 border-base-300 rounded-box z-50 mb-2 w-52 border p-2 shadow-xl">
+      <ul tabindex="0" class="dropdown-content menu bg-base-200 border-line rounded-box z-50 mb-2 w-52 border p-2 shadow-xl">
         <li v-for="item in mobileMore" :key="item.to">
           <NuxtLink :to="item.to"><Icon :name="item.icon" size="14" /> {{ t(item.key) }}</NuxtLink>
         </li>
@@ -25,7 +25,7 @@
   </nav>
 
   <!-- desktop: left rail -->
-  <nav class="bg-base-200 border-base-300 fixed top-0 left-0 z-40 hidden h-dvh w-20 flex-col justify-between border-r py-4 sm:flex">
+  <nav class="bg-base-200 border-line fixed top-0 left-0 z-40 hidden h-dvh w-20 flex-col justify-between border-r py-4 sm:flex">
     <div class="flex flex-col items-center gap-1.5">
       <NuxtLink to="/" class="mb-3 grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-primary/90 to-secondary/90 text-primary-content shadow-lg shadow-primary/20">
         <Icon name="fa6-solid:snowflake" size="22" />

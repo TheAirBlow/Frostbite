@@ -1,6 +1,6 @@
 <template>
   <!-- daisyUI collapse on a native <details>, so a field inside stays in the page and can be opened when it has an error -->
-  <details class="collapse collapse-arrow border-base-300 rounded-box border border-dashed" :open="prefs.advanced || undefined">
+  <details class="collapse collapse-arrow border-line bg-base-content/3 rounded-box border" :open="prefs.advanced || undefined">
     <summary class="collapse-title text-base-content/60 flex min-h-0 items-center gap-2 py-2.5 text-xs font-semibold tracking-wide uppercase">
       <Icon name="fa6-solid:sliders" size="11" /> {{ t(title) }}
     </summary>

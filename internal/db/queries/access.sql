@@ -67,3 +67,9 @@ UPDATE sub_rules SET name = $2, ua_regex = $3, format = $4, template_id = $5, en
 
 -- name: DeleteSubRule :execrows
 DELETE FROM sub_rules WHERE id = $1;
+
+-- name: SetSquadSub :execrows
+UPDATE squads SET sub = $2 WHERE id = $1;
+
+-- name: ListUserSquadSubs :many
+SELECT s.sub FROM squads s JOIN user_squads us ON us.squad_id = s.id WHERE us.user_id = $1 ORDER BY s.id;

@@ -20,6 +20,17 @@ type Config struct {
 	Link     LinkConfig     `json:"link"`
 	Quota    QuotaConfig    `json:"quota"`
 	Metrics  MetricsConfig  `json:"metrics"`
+	Network  NetworkConfig  `json:"network"`
+}
+
+// NetworkConfig seeds the network settings until they are saved in the panel. Lists are comma separated.
+type NetworkConfig struct {
+	SubURL         string `json:"sub_url"         env:"FROSTBITE_SUB_URL"`
+	TrustedProxies string `json:"trusted_proxies" env:"FROSTBITE_TRUSTED_PROXIES"`
+	IPHeaders      string `json:"ip_headers"      env:"FROSTBITE_IP_HEADER"`
+	PrefixHeaders  string `json:"prefix_headers"  env:"FROSTBITE_PREFIX_HEADER"`
+	HostHeaders    string `json:"host_headers"    env:"FROSTBITE_HOST_HEADER"`
+	ProtoHeaders   string `json:"proto_headers"   env:"FROSTBITE_PROTO_HEADER"`
 }
 
 // ServerConfig controls the HTTP listener.

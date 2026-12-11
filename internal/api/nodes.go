@@ -186,6 +186,11 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 	if req.TrafficMultiplier != nil {
 		mult = *req.TrafficMultiplier
 	}
+	cur, err := s.Queries.GetNode(r.Context(), id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
 	n, err := s.Queries.UpdateNode(r.Context(), db.UpdateNodeParams{
 		ID: id, Name: req.Name, Address: req.Address, Country: req.Country, Tags: orEmpty(req.Tags), TrafficMultiplier: mult,
 		TrafficLimit: req.TrafficLimit, Note: req.Note, Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort,
@@ -199,7 +204,7 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "node.update", n.Name, nil)
+	s.auditChange(r, "node.update", n.Name, cur, n)
 	ok(w, n)
 }
 
@@ -257,22 +262,6 @@ type enrollment struct {
 
 // tokenVar is the env var the node compose file reads a daemon's token from.
 func tokenVar(kind string) string { return "FROSTBITE_" + strings.ToUpper(kind) + "_TOKEN" }
-
-// publicURL works out how daemons and users should reach the panel.
-func (s *Server) publicURL(r *http.Request) string {
-	if u := strings.TrimRight(s.Config.Server.PublicURL, "/"); u != "" {
-		return u
-	}
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	host := r.Header.Get("X-Forwarded-Host")
-	if host == "" {
-		host = r.Host
-	}
-	return scheme + "://" + host
-}
 
 // newEnrollment builds the copy-paste snippet for a daemon.
 func (s *Server) newEnrollment(r *http.Request, kind, token string) enrollment {
@@ -415,7 +404,7 @@ func (s *Server) updateDaemon(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Kick(id)
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "daemon.update", d.Name, nil)
+	s.auditChange(r, "daemon.update", d.Name, cur, d)
 	ok(w, s.newDaemonResponse(d))
 }
 

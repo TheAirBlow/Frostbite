@@ -31,7 +31,7 @@
         </template>
         <Skeleton v-if="!rules" :rows="3" :height="60" />
         <div v-else-if="visibleRules.length" class="flex flex-col gap-2">
-          <div v-for="(r, idx) in visibleRules" :key="r.id" class="bg-base-100 border-base-300 flex items-center gap-3 rounded-xl border p-3" :class="{ 'opacity-50': !r.enabled }">
+          <div v-for="(r, idx) in visibleRules" :key="r.id" class="bg-base-100 border-line flex items-center gap-3 rounded-xl border p-3" :class="{ 'opacity-50': !r.enabled }">
             <div class="flex flex-col">
               <button class="btn btn-ghost btn-xs btn-square" :disabled="idx === 0" :aria-label="$t('Move up')" @click="move(r, -1)"><Icon name="fa6-solid:chevron-up" size="11" /></button>
               <button class="btn btn-ghost btn-xs btn-square" :disabled="idx === visibleRules.length - 1" :aria-label="$t('Move down')" @click="move(r, 1)"><Icon name="fa6-solid:chevron-down" size="11" /></button>
@@ -56,9 +56,9 @@
           <button class="btn btn-sm btn-soft btn-primary" :disabled="!allDaemons.length" @click="side.open('outbound', null, scope ? { daemon: scope } : {})"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add') }}</button>
         </template>
         <div class="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-          <div class="bg-base-100 border-base-300 flex items-center gap-3 rounded-xl border p-3"><Icon name="fa6-solid:globe" size="14" class="text-base-content/50" /><div class="min-w-0 flex-1"><p class="font-medium">{{ $t('direct') }}</p><p class="text-base-content/50 text-xs">{{ $t('Straight to the internet from the node.') }}</p></div><span class="badge badge-sm badge-ghost">{{ $t('built in') }}</span></div>
-          <div class="bg-base-100 border-base-300 flex items-center gap-3 rounded-xl border p-3"><Icon name="fa6-solid:ban" size="14" class="text-base-content/50" /><div class="min-w-0 flex-1"><p class="font-medium">{{ $t('block') }}</p><p class="text-base-content/50 truncate text-xs">{{ $t('Drops the connection.') }}</p></div><span class="badge badge-sm badge-ghost">{{ $t('built in') }}</span></div>
-          <button v-for="o in visibleOutbounds" :key="o.id" class="bg-base-100 border-base-300 hover:border-primary/50 flex items-center gap-3 rounded-xl border p-3 text-left transition" @click="side.open('outbound', o.id)">
+          <div class="bg-base-100 border-line flex items-center gap-3 rounded-xl border p-3"><Icon name="fa6-solid:globe" size="14" class="text-base-content/50" /><div class="min-w-0 flex-1"><p class="font-medium">{{ $t('direct') }}</p><p class="text-base-content/50 text-xs">{{ $t('Straight to the internet from the node.') }}</p></div><span class="badge badge-sm badge-ghost">{{ $t('built in') }}</span></div>
+          <div class="bg-base-100 border-line flex items-center gap-3 rounded-xl border p-3"><Icon name="fa6-solid:ban" size="14" class="text-base-content/50" /><div class="min-w-0 flex-1"><p class="font-medium">{{ $t('block') }}</p><p class="text-base-content/50 truncate text-xs">{{ $t('Drops the connection.') }}</p></div><span class="badge badge-sm badge-ghost">{{ $t('built in') }}</span></div>
+          <button v-for="o in visibleOutbounds" :key="o.id" class="bg-base-100 border-line hover:border-primary/50 flex items-center gap-3 rounded-xl border p-3 text-left transition" @click="side.open('outbound', o.id)">
             <Icon :name="o.target_inbound_id ? 'fa6-solid:link' : o.kind === 'warp' ? 'fa6-solid:cloud' : 'fa6-solid:share-nodes'" size="14" class="text-primary" />
             <div class="min-w-0 flex-1">
               <p class="truncate font-medium">{{ o.tag }}</p>
@@ -66,7 +66,7 @@
             </div>
             <span class="badge badge-sm badge-ghost shrink-0">{{ daemonName(o.daemon_id) }}</span>
           </button>
-          <p v-if="!visibleOutbounds.length" class="border-base-300 text-base-content/50 flex items-center rounded-xl border border-dashed p-3 text-sm md:max-xl:col-span-2">{{ $t('Add a chain to another server, a proxy from a share link, or a WARP interface.') }}</p>
+          <p v-if="!visibleOutbounds.length" class="border-line text-base-content/50 flex items-center rounded-xl border border-dashed p-3 text-sm md:max-xl:col-span-2">{{ $t('Add a chain to another server, a proxy from a share link, or a WARP interface.') }}</p>
         </div>
       </Section>
     </div>
@@ -97,6 +97,7 @@ const allDaemons = computed(() => (nodes.value ?? []).flatMap(n => n.daemons))
 const visibleRules = computed(() => (rules.value ?? []).filter(r => !scope.value || r.daemon_id === null || String(r.daemon_id) === scope.value))
 const visibleOutbounds = computed(() => (outbounds.value ?? []).filter(o => !scope.value || String(o.daemon_id) === scope.value))
 
+useLive(['data'], () => Promise.all([refreshRules(), refreshOutbounds()]))
 watch(() => route.query.drawer, (d) => {
   if (!d) {
     refreshRules()

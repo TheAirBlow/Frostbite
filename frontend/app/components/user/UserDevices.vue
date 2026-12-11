@@ -1,11 +1,6 @@
 <template>
   <div class="flex flex-col gap-3">
-    <p class="text-base-content/60 text-sm">
-      {{ $t('Apps like Happ and Hiddify send a device id when they fetch the subscription.') }}
-      <template v-if="user.device_limit">This user may use {{ user.device_limit }} of them.</template>
-      <template v-else>{{ $t('There is no device limit set, so they are only listed here.') }}</template>
-    </p>
-    <Skeleton v-if="pending" :rows="3" />
+    <Skeleton v-if="pending && !data" :rows="3" />
     <div v-else-if="data?.length" class="flex flex-col gap-2">
       <div v-for="d in data" :key="d.id" class="surface flex items-center gap-3 p-3">
         <Icon :name="icon(d.platform)" size="20" class="text-base-content/60" />
@@ -26,6 +21,7 @@ import type { PanelUser, UserDevice } from '~/types/api'
 
 const props = defineProps<{ user: PanelUser }>()
 const { data, pending, refresh } = useAsyncData(`user-devices-${props.user.id}`, () => useApi<UserDevice[]>(`/users/${props.user.id}/devices`))
+useLive(['usage', 'data'], refresh)
 
 function icon(platform: string) {
   const p = platform.toLowerCase()

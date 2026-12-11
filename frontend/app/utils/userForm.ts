@@ -103,13 +103,14 @@ export function createBody(f: UserFormState): Record<string, unknown> {
   }
 }
 
-export function updateBody(f: UserFormState): Record<string, unknown> {
+// `expiry` is the saved value, kept as long as its calendar day is unchanged
+export function updateBody(f: UserFormState, expiry?: string | null): Record<string, unknown> {
   return {
     username: f.username.trim(),
     status: f.status,
     traffic_limit: f.traffic_limit,
     reset_strategy: f.reset_strategy,
-    expire_at: fromDateInput(f.expire_at),
+    expire_at: expiry && toDateInput(expiry) === f.expire_at ? expiry : fromDateInput(f.expire_at),
     on_hold_days: f.on_hold_days,
     device_limit: f.device_limit,
     ip_limit: f.ip_limit,

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -180,6 +181,11 @@ func (s *Server) updateAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cur, err := s.adminSnapshot(r.Context(), id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
 	a, err := s.Queries.UpdateAdmin(r.Context(), db.UpdateAdminParams{
 		ID: id, Role: req.Role, Enabled: enabled, UserQuota: req.UserQuota, TrafficQuota: req.TrafficQuota, Note: req.Note,
 	})
@@ -191,7 +197,9 @@ func (s *Server) updateAdmin(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	s.audit(r, "admin.update", a.Username, map[string]any{"role": a.Role, "enabled": a.Enabled, "node_ids": req.NodeIDs})
+	if now, err := s.adminSnapshot(r.Context(), id); err == nil {
+		s.auditChange(r, "admin.update", a.Username, cur, now)
+	}
 	out, err := s.withNodes(r.Context(), a)
 	if err != nil {
 		internalError(w, err)
@@ -254,13 +262,18 @@ func (s *Server) deleteAdmin(w http.ResponseWriter, r *http.Request) {
 	noContent(w)
 }
 
-// listAudit pages through the audit log, newest first.
-func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
-	limit, offset := paging(r, 50, 200)
-	rows, err := s.Queries.ListAudit(r.Context(), db.ListAuditParams{Limit: limit, Offset: offset})
+// adminSnapshot is an admin with their nodes, as the audit log compares it.
+func (s *Server) adminSnapshot(ctx context.Context, id int64) (any, error) {
+	a, err := s.Queries.GetAdminByID(ctx, id)
 	if err != nil {
-		internalError(w, err)
-		return
+		return nil, err
 	}
-	ok(w, orEmpty(rows))
+	nodes, err := s.Queries.ListAdminNodeIDs(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		db.Admin
+		NodeIDs []int64 `json:"node_ids"`
+	}{a, nodes}, nil
 }

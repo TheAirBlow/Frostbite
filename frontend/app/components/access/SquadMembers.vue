@@ -3,7 +3,7 @@
     <div class="relative">
       <input v-model="query" class="input input-sm w-full" :placeholder="$t('Find a user to add')" autocomplete="off">
       <div v-if="matches.length" class="surface absolute inset-x-0 top-full z-10 mt-1 flex flex-col p-1 shadow-lg">
-        <button v-for="m in matches" :key="m.id" type="button" class="hover:bg-base-300/40 flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm" @click="add(m)">
+        <button v-for="m in matches" :key="m.id" type="button" class="hover:bg-base-content/5 flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm" @click="add(m)">
           <span class="min-w-0 flex-1 truncate">{{ m.username }}</span>
           <Icon name="fa6-solid:plus" size="11" />
         </button>
@@ -12,7 +12,7 @@
     <Skeleton v-if="!members" :rows="2" />
     <p v-else-if="!members.length" class="text-base-content/50 text-sm">{{ $t('Nobody is in this squad yet.') }}</p>
     <div v-else class="flex max-h-64 flex-col gap-1 overflow-y-auto">
-      <div v-for="u in members" :key="u.id" class="hover:bg-base-300/40 flex items-center gap-2 rounded-lg px-2 py-1">
+      <div v-for="u in members" :key="u.id" class="hover:bg-base-content/5 flex items-center gap-2 rounded-lg px-2 py-1">
         <span class="min-w-0 flex-1 truncate text-sm">{{ u.username }}</span>
         <span v-if="!u.manageable" class="badge badge-xs badge-ghost">{{ $t('access only') }}</span>
         <button type="button" class="btn btn-ghost btn-xs" :aria-label="$t('Remove')" @click="removeMember(u)"><Icon name="fa6-solid:xmark" size="12" /></button>

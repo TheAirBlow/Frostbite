@@ -15,15 +15,17 @@ import (
 
 	"frostbite/internal/compose"
 	"frostbite/internal/notify"
+	"frostbite/internal/share"
 	"frostbite/internal/spec"
 )
 
 // registerSettings registers panel settings endpoints.
 func (s *Server) registerSettings(mux authMux) {
 	mux.Admin("GET /settings", s.getSettings)
+	mux.Owner("GET /settings/network", s.getNetwork)
+	mux.Owner("PUT /settings/network", s.putNetwork)
 	mux.Admin("PUT /settings/subscription", s.putSubSettings)
 	mux.Admin("PUT /settings/routing", s.putRouting)
-	mux.Admin("GET /settings/audit-size", s.auditSize)
 	mux.Admin("GET /settings/notifications", s.getNotifications)
 	mux.Admin("PUT /settings/notifications", s.putNotifications)
 	mux.Admin("POST /settings/notifications/test", s.testNotifications)
@@ -31,50 +33,15 @@ func (s *Server) registerSettings(mux authMux) {
 
 // SubSettings controls what subscriptions say and how clients treat them.
 type SubSettings struct {
-	Title          string `json:"title"`
-	SupportURL     string `json:"support_url"`
-	WebPageURL     string `json:"web_page_url"`
-	Announce       string `json:"announce"`
-	UpdateHours    int    `json:"update_hours"`
-	DefaultFormat  string `json:"default_format"`  // auto or one of the formats
-	NoticeProfiles bool   `json:"notice_profiles"` // show inactive users a profile that says why
-	SortByCountry  bool   `json:"sort_by_country"`
-	HideBridges    bool   `json:"hide_bridges"`
-	LogoURL        string `json:"logo_url"` // shown on the user page, https or a data image
-	Accent         string `json:"accent"`   // hex colour for the user page
-	Footer         string `json:"footer"`
-	// Apps whose user agent contains one of these get Turnable links instead of the usual profiles.
-	TurnableAgents []string `json:"turnable_agents"`
-}
-
-// brandingOK reports whether a branding value is safe to put on the public user page.
-func (s SubSettings) brandingOK() string {
-	if err := s.brandingErr(); err != nil {
-		return err.Error()
-	}
-	return ""
-}
-
-// brandingErr is brandingOK with the field the problem is in.
-func (s SubSettings) brandingErr() error {
-	if s.Accent != "" && !hexColor.MatchString(s.Accent) {
-		return spec.Invalid("accent", "the accent colour must look like #7cc8f7")
-	}
-	if s.LogoURL != "" && !strings.HasPrefix(s.LogoURL, "https://") && !strings.HasPrefix(s.LogoURL, "http://") && !strings.HasPrefix(s.LogoURL, "data:image/") {
-		return spec.Invalid("logo_url", "the logo must be an http(s) address or an image data url")
-	}
-	if len(s.LogoURL) > 300_000 {
-		return spec.Invalid("logo_url", "the logo is too large")
-	}
-	if len(s.Footer) > 500 {
-		return spec.Invalid("footer", "the footer can be at most 500 characters")
-	}
-	for _, a := range s.TurnableAgents {
-		if strings.TrimSpace(a) == "" || len(a) > 64 {
-			return spec.Invalid("turnable_agents", "each entry is a piece of a user agent, up to 64 characters")
-		}
-	}
-	return nil
+	spec.SubOverrides
+	ClientRouting  share.Routing `json:"client_routing"`
+	AllowNoHWID    bool          `json:"allow_no_hwid"` // let apps without a device id past the device limit
+	UpdateHours    int           `json:"update_hours"`
+	DefaultFormat  string        `json:"default_format"`  // auto or one of the formats
+	NoticeProfiles bool          `json:"notice_profiles"` // show inactive users a profile that says why
+	SortByCountry  bool          `json:"sort_by_country"`
+	HideBridges    bool          `json:"hide_bridges"`
+	PageLook
 }
 
 // hexColor matches #rgb and #rrggbb.
@@ -82,18 +49,12 @@ var hexColor = regexp.MustCompile(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 
 // defaultSub is what a fresh panel starts with.
 func defaultSub() SubSettings {
-	return SubSettings{Title: "Frostbite", UpdateHours: 6, DefaultFormat: "auto", NoticeProfiles: true, TurnableAgents: []string{"Turnable-Android"}}
+	return SubSettings{SubOverrides: spec.SubOverrides{Title: "Frostbite"}, UpdateHours: 6, DefaultFormat: "auto", NoticeProfiles: true}
 }
 
 // isTurnableClient reports whether the user agent belongs to an app that speaks Turnable links.
-func (s SubSettings) isTurnableClient(ua string) bool {
-	ua = strings.ToLower(ua)
-	for _, a := range s.TurnableAgents {
-		if a = strings.ToLower(strings.TrimSpace(a)); a != "" && strings.Contains(ua, a) {
-			return true
-		}
-	}
-	return false
+func isTurnableClient(ua string) bool {
+	return strings.Contains(strings.ToLower(ua), "turnable")
 }
 
 // loadSetting reads a json setting into v, leaving v alone when it was never saved.
@@ -146,11 +107,20 @@ func (s *Server) putSubSettings(w http.ResponseWriter, r *http.Request) {
 		badInput(w, err)
 		return
 	}
+	if err := errors.Join(sub.Validate(), sub.ClientRouting.Validate()); err != nil {
+		badInput(w, err)
+		return
+	}
+	cur := defaultSub()
+	if err := s.loadSetting(r.Context(), "subscription", &cur); err != nil {
+		internalError(w, err)
+		return
+	}
 	if err := s.saveSetting(r.Context(), "subscription", sub); err != nil {
 		internalError(w, err)
 		return
 	}
-	s.audit(r, "settings.subscription", "", nil)
+	s.auditChange(r, "settings.subscription", "", cur, sub)
 	ok(w, sub)
 }
 
@@ -161,23 +131,18 @@ func (s *Server) putRouting(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
+	var cur compose.Routing
+	if err := s.loadSetting(r.Context(), "routing", &cur); err != nil {
+		internalError(w, err)
+		return
+	}
 	if err := s.saveSetting(r.Context(), "routing", rt); err != nil {
 		internalError(w, err)
 		return
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "settings.routing", "", nil)
+	s.auditChange(r, "settings.routing", "", cur, rt)
 	ok(w, rt)
-}
-
-// auditSize is a cheap check the UI uses to decide whether to show the audit tab.
-func (s *Server) auditSize(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.Queries.ListAudit(r.Context(), dbListAudit(1))
-	if err != nil {
-		internalError(w, err)
-		return
-	}
-	ok(w, map[string]bool{"any": len(rows) > 0})
 }
 
 // notificationsView is the settings as the UI sees them: the bot token is never sent back.
@@ -231,7 +196,7 @@ func (s *Server) putNotifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Notify.Invalidate()
-	s.audit(r, "settings.notifications", "", nil)
+	s.auditChange(r, "settings.notifications", "", cur, set)
 	view := notificationsView{Settings: set, TokenSet: set.Telegram.Token != ""}
 	view.Telegram.Token = ""
 	ok(w, view)

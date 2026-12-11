@@ -6,6 +6,7 @@
     <UserLinks v-else-if="tab === 'links'" :user="user" />
     <UserTraffic v-else-if="tab === 'traffic'" :user="user" />
     <UserDevices v-else-if="tab === 'devices'" :user="user" />
+    <SubOverrideEditor v-else-if="tab === 'subscription'" :url="`/users/${user.id}/sub`" :value="user.sub" />
   </div>
 </template>
 
@@ -27,8 +28,5 @@ async function reload() {
   await refreshNuxtData('users')
 }
 
-usePolling(async () => {
-  if (!document.hidden) await refresh()
-  return null
-}, 15000)
+useLive(['usage', 'data'], refresh)
 </script>

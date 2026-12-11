@@ -16,10 +16,10 @@ export const locales: Record<string, { messages: Messages, tag: string, rtl: boo
 }
 
 // picks the closest supported language for a browser's preference
-export function detectLocale(): string {
-  const wanted = import.meta.client ? navigator.languages ?? [navigator.language] : []
+export function detectLocale(accept = ''): string {
+  const wanted = import.meta.client ? navigator.languages ?? [navigator.language] : accept.split(',')
   for (const w of wanted) {
-    const code = w.toLowerCase().split('-')[0]!
+    const code = w.trim().toLowerCase().split(/[-;]/)[0]!
     if (locales[code]) return code
   }
   return 'en'
@@ -27,7 +27,9 @@ export function detectLocale(): string {
 
 export function useT() {
   const prefs = usePreferencesStore()
-  const locale = computed(() => (prefs.locale && locales[prefs.locale] ? prefs.locale : detectLocale()))
+  // the server rendered user page has only the request to go by
+  const accept = import.meta.server ? useRequestHeaders(['accept-language'])['accept-language'] : undefined
+  const locale = computed(() => (prefs.locale && locales[prefs.locale] ? prefs.locale : detectLocale(accept)))
   const current = computed(() => locales[locale.value]!)
 
   // {name} placeholders, and {n} picks a plural form from key_one / key_few / key_many / key_other

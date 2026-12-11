@@ -4,7 +4,7 @@ A VPN management panel built around the idea that servers and the panel should n
 - **Panel** (Go + Postgres) holds users, nodes, inbounds, routing and subscriptions, and serves the web UI.
 - **Daemons** are one small binary per core (`agent-xray`, `agent-singbox`, `agent-mtproto`, `agent-turnable`, `agent-naive`, `agent-trojan`). They dial the panel, get their config pushed, and report usage back. A node can run any mix of them.
 - **Bridges** are first class. A *relay* forwards raw traffic to one of your inbounds. A *chain* is a full server whose traffic leaves through another of your servers, or any proxy from a share link.
-- **Frontend** is a server rendered Nuxt app (Tailwind + daisyUI) in its own container. It is the only thing that is published: it proxies `/api`, `/sub`, `/node` and the daemon websocket to the panel, which has no published port.
+- **Frontend** is a server rendered Nuxt app (Tailwind + daisyUI) in its own container. It is the only thing that is published: it proxies `/api`, subscriptions, `/node` and the daemon websocket to the panel, which has no published port.
 - **Monitoring** is optional: the panel exposes Prometheus metrics and ships a Grafana dashboard.
 
 ## Running it
@@ -20,7 +20,7 @@ Open `http://localhost:8080` (the `web` service), then:
 1. **Nodes -> Add node**, then **Add daemon** and pick a core. The panel shows a one line command to run on that server.
 2. **Inbounds -> New inbound** and pick a recipe (VLESS Reality is a good start).
 3. **Squads & plans -> New squad**, tick the inbound.
-4. **Users -> New user**. Share their subscription link, or the page at `/u/<token>`.
+4. **Users -> New user**. Share their link, `/u/<token>`. A browser gets a page with setup steps, an app gets the subscription.
 
 To run a daemon on the panel's own machine, put its token in `.env` and use `docker compose --profile xray up -d`.
 
@@ -114,7 +114,9 @@ go run ./cmd/panel                              # needs FROSTBITE_DATABASE_URL
 cd frontend && bun install && bun run dev       # proxies /api to :8080
 ```
 
-The panel image is the API only and `frontend/Dockerfile` builds the web interface. Behind nginx or Caddy for TLS, have the proxy set `X-Real-IP`: the frontend takes the client address only from that header. `FROSTBITE_IP_HEADER` names a different one (`CF-Connecting-IP`, say); for a list such as `X-Forwarded-For` the last entry is used.
+The panel image is the API only and `frontend/Dockerfile` builds the web interface. Behind nginx or Caddy for TLS, have the proxy set `X-Real-IP` or `X-Forwarded-For`. Forwarded headers are believed only from trusted proxies, by default loopback and private ranges. A proxy elsewhere, a CDN included, has to be added under **Settings -> Network**, where header names can be changed too.
+
+The **base URL** on the same tab (or `FROSTBITE_PUBLIC_URL`) is where the whole panel lives, and may include a path. A trusted proxy overrides it for its own requests with `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Prefix`, so mirrors on other domains or paths work without extra settings. Set the **subscription address** only if copied links should point somewhere else than the base URL, and the tab shows an nginx block for that address. A proxy in between must pass these headers on rather than replace them.
 A single binary with the UI embedded is still possible: `bun run generate` in `frontend/`, copy `.output/public` into `internal/frontend/dist` and `go build -tags frontend ./cmd/panel` (the static build needs `ssr: false` and no server routes).
 
 Configuration is `FROSTBITE_*` environment variables (or `data/config.json`), see `internal/common/config.go`.

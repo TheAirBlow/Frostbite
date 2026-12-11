@@ -395,7 +395,7 @@ func hostInfo() link.HostInfo {
 func (a *Agent) report(ctx context.Context, cancel context.CancelFunc, send func(string, any) error) {
 	stats := time.NewTicker(10 * time.Second)
 	defer stats.Stop()
-	metrics := time.NewTicker(15 * time.Second)
+	metrics := time.NewTicker(5 * time.Second)
 	defer metrics.Stop()
 	sampler := newSampler()
 

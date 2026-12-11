@@ -1,5 +1,5 @@
 <template>
-  <div class="bg-base-100 border-base-300 rounded-xl border p-3">
+  <div class="bg-base-100 border-line rounded-xl border p-3">
     <form class="grid gap-2 sm:grid-cols-12" novalidate @submit.prevent="save()">
       <FormField class="sm:col-span-3" label="Name" name="name"><input v-model="draft.name" class="input w-full" :placeholder="$t('Name')"></FormField>
       <FormField class="sm:col-span-4" label="User agent pattern" name="ua_regex" required><input v-model="draft.ua_regex" class="input w-full font-mono" :placeholder="$t('clash|mihomo')" autocomplete="off" spellcheck="false"></FormField>

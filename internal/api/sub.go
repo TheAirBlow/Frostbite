@@ -2,14 +2,11 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -71,11 +68,18 @@ func (s *Server) registerSub(mux authMux) {
 	mux.Admin("DELETE /sub/rules/{id}", s.deleteSubRule)
 	mux.Admin("GET /sub/preview", s.previewSub)
 	mux.Auth("GET /sub/formats", s.subFormats)
+	mux.Admin("GET /sub/schema", s.subSchema)
+	// admins only: these headers can move a subscription to another server
+	mux.Admin("PUT /squads/{id}/sub", s.putSquadSub)
+	mux.Admin("PUT /users/{id}/sub", s.putUserSub)
 	mux.HandleFunc("GET /portal/{token}", s.portal)
 }
 
 // registerPublicSub registers the subscription link that clients fetch, which lives outside /api.
 func (s *Server) registerPublicSub(mux *http.ServeMux) {
+	mux.HandleFunc("GET /u/{token}", s.serveLink)
+	mux.HandleFunc("GET /u/{token}/{format}", s.serveSub)
+	// subscriptions added to apps before the two addresses merged
 	mux.HandleFunc("GET /sub/{token}", s.serveSub)
 	mux.HandleFunc("GET /sub/{token}/{format}", s.serveSub)
 }
@@ -99,11 +103,15 @@ func (s *Server) buildSub(ctx context.Context, u db.User, ua, format string, dev
 	if err := s.loadSetting(ctx, "subscription", &set); err != nil {
 		return subDoc{}, err
 	}
+	text, err := s.subTexts(ctx, u, set)
+	if err != nil {
+		return subDoc{}, err
+	}
 
 	// Turnable apps only understand their own links, everything else gets the profiles that work without one
 	// A format only the ordinary profiles can be drawn in, asked for by name, gets them whatever the app is.
 	mode := compose.ModeStandard
-	if set.isTurnableClient(ua) && (format == "" || format == "auto" || format == share.FormatRaw || format == share.FormatLinks) {
+	if isTurnableClient(ua) && (format == "" || format == "auto" || format == share.FormatRaw || format == share.FormatLinks) {
 		mode = compose.ModeTurnable
 	}
 
@@ -138,34 +146,15 @@ func (s *Server) buildSub(ctx context.Context, u db.User, ua, format string, dev
 	for i, p := range profiles {
 		ups[i] = p.Upstream
 	}
-	body, err := share.Render(format, ups, patch)
+	body, err := share.Render(format, ups, patch, set.ClientRouting)
 	if err != nil {
 		return subDoc{}, err
 	}
 
-	h := map[string]string{
-		"Profile-Update-Interval": strconv.Itoa(set.UpdateHours),
-		"Profile-Title":           "base64:" + base64.StdEncoding.EncodeToString([]byte(set.Title)),
-		"Content-Disposition":     fmt.Sprintf(`attachment; filename="%s"`, url.PathEscape(u.Username)),
-	}
-	var expire int64
-	if u.ExpireAt != nil {
-		expire = u.ExpireAt.Unix()
-	}
-	h["Subscription-Userinfo"] = share.UserInfo(0, u.TrafficUsed, u.TrafficLimit, expire)
-	if set.SupportURL != "" {
-		h["Support-Url"] = set.SupportURL
-	}
-	if set.WebPageURL != "" {
-		h["Profile-Web-Page-Url"] = set.WebPageURL
-	}
-	announce := set.Announce
 	if notice != "" {
-		announce = notice
+		text.Announce = notice
 	}
-	if announce != "" {
-		h["Announce"] = "base64:" + base64.StdEncoding.EncodeToString([]byte(announce))
-	}
+	h := s.subHeaders(ctx, u, set, text, ua)
 	return subDoc{Body: body, ContentType: share.ContentType(format), Format: format, Headers: h}, nil
 }
 
@@ -200,6 +189,7 @@ func (s *Server) formatFor(ctx context.Context, ua string, set SubSettings) (str
 // deviceInfo is what a client tells us about the device it runs on.
 type deviceInfo struct {
 	HWID, Platform, Model, OS, UA string
+	Preview                       bool // an admin looking, not a device
 }
 
 // deviceOf reads the headers clients like Happ and Hiddify send.
@@ -222,7 +212,7 @@ func (s *Server) subProfiles(ctx context.Context, u db.User, set SubSettings, de
 		reason = "Traffic limit reached"
 	}
 	if reason == "" && u.DeviceLimit > 0 {
-		reason = s.deviceCheck(ctx, u, dev)
+		reason = s.deviceCheck(ctx, u, set, dev)
 	}
 	if reason != "" {
 		if !set.NoticeProfiles {
@@ -248,8 +238,11 @@ func (s *Server) subProfiles(ctx context.Context, u db.User, set SubSettings, de
 }
 
 // deviceCheck registers the device and says why it must be refused, if it must.
-func (s *Server) deviceCheck(ctx context.Context, u db.User, dev deviceInfo) string {
-	reason := s.checkDevice(ctx, u, dev)
+func (s *Server) deviceCheck(ctx context.Context, u db.User, set SubSettings, dev deviceInfo) string {
+	if dev.Preview {
+		return ""
+	}
+	reason := s.checkDevice(ctx, u, set, dev)
 	switch reason {
 	case "":
 		metrics.Devices.WithLabelValues("allowed").Inc()
@@ -262,8 +255,11 @@ func (s *Server) deviceCheck(ctx context.Context, u db.User, dev deviceInfo) str
 }
 
 // checkDevice does the work of deviceCheck.
-func (s *Server) checkDevice(ctx context.Context, u db.User, dev deviceInfo) string {
+func (s *Server) checkDevice(ctx context.Context, u db.User, set SubSettings, dev deviceInfo) string {
 	if dev.HWID == "" {
+		if set.AllowNoHWID {
+			return ""
+		}
 		return "This app does not send a device id"
 	}
 	if _, err := s.Queries.GetDevice(ctx, db.GetDeviceParams{UserID: u.ID, Hwid: dev.HWID}); err != nil {
@@ -354,7 +350,7 @@ func (s *Server) previewSub(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	doc, err := s.buildSub(r.Context(), u, r.URL.Query().Get("ua"), r.URL.Query().Get("format"), deviceInfo{HWID: "preview"})
+	doc, err := s.buildSub(r.Context(), u, r.URL.Query().Get("ua"), r.URL.Query().Get("format"), deviceInfo{Preview: true})
 	if err != nil {
 		badRequest(w, err.Error())
 		return
@@ -441,12 +437,17 @@ func (s *Server) updateTemplate(w http.ResponseWriter, r *http.Request) {
 		badInput(w, err)
 		return
 	}
+	cur, err := s.Queries.GetSubTemplate(r.Context(), id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
 	t, err := s.Queries.UpdateSubTemplate(r.Context(), db.UpdateSubTemplateParams{ID: id, Name: req.Name, Format: req.Format, Patch: req.Patch})
 	if err != nil {
 		dbError(w, err)
 		return
 	}
-	s.audit(r, "template.update", t.Name, nil)
+	s.auditChange(r, "template.update", t.Name, cur, t)
 	ok(w, t)
 }
 
@@ -541,6 +542,17 @@ func (s *Server) updateSubRule(w http.ResponseWriter, r *http.Request) {
 		badInput(w, err)
 		return
 	}
+	rules, err := s.Queries.ListSubRules(r.Context())
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	var cur db.SubRule
+	for _, c := range rules {
+		if c.ID == id {
+			cur = c
+		}
+	}
 	rule, err := s.Queries.UpdateSubRule(r.Context(), db.UpdateSubRuleParams{
 		ID: id, Name: req.Name, UaRegex: req.UARegex, Format: req.Format, TemplateID: req.TemplateID, Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort,
 	})
@@ -548,7 +560,7 @@ func (s *Server) updateSubRule(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	s.audit(r, "subrule.update", rule.Name, nil)
+	s.auditChange(r, "subrule.update", rule.Name, cur, rule)
 	ok(w, rule)
 }
 
@@ -571,30 +583,6 @@ func (s *Server) deleteSubRule(w http.ResponseWriter, r *http.Request) {
 	noContent(w)
 }
 
-// app is a client the portal offers an import button for.
-type app struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Platforms []string `json:"platforms"`
-	Import    string   `json:"import"`   // deep link, with {url} and {name} filled in
-	Download  string   `json:"download"` // where to get the app
-	Format    string   `json:"format"`   // what the app reads best, for the manual link
-}
-
-// apps is the catalog of clients the portal knows.
-var apps = []app{
-	{ID: "hiddify", Name: "Hiddify", Platforms: []string{"android", "ios", "windows", "macos", "linux"}, Import: "hiddify://import/{url}#{name}", Download: "https://github.com/hiddify/hiddify-app/releases", Format: share.FormatLinks},
-	{ID: "singbox", Name: "sing-box", Platforms: []string{"android", "ios", "macos"}, Import: "sing-box://import-remote-profile?url={urlenc}#{name}", Download: "https://sing-box.sagernet.org/clients/", Format: share.FormatSingbox},
-	{ID: "v2rayng", Name: "v2rayNG", Platforms: []string{"android"}, Import: "v2rayng://install-config?url={urlenc}#{name}", Download: "https://github.com/2dust/v2rayNG/releases", Format: share.FormatLinks},
-	{ID: "v2rayn", Name: "v2rayN", Platforms: []string{"windows", "linux", "macos"}, Download: "https://github.com/2dust/v2rayN/releases", Format: share.FormatLinks},
-	{ID: "streisand", Name: "Streisand", Platforms: []string{"ios", "macos"}, Import: "streisand://import/{url}", Download: "https://apps.apple.com/app/streisand/id6450534064", Format: share.FormatLinks},
-	{ID: "happ", Name: "Happ", Platforms: []string{"ios", "android", "macos", "windows"}, Import: "happ://add/{url}", Download: "https://www.happ.su/", Format: share.FormatLinks},
-	{ID: "shadowrocket", Name: "Shadowrocket", Platforms: []string{"ios"}, Import: "shadowrocket://add/sub://{b64}?remark={name}", Download: "https://apps.apple.com/app/shadowrocket/id932747118", Format: share.FormatLinks},
-	{ID: "clashverge", Name: "Clash Verge Rev", Platforms: []string{"windows", "macos", "linux"}, Import: "clash://install-config?url={urlenc}&name={name}", Download: "https://github.com/clash-verge-rev/clash-verge-rev/releases", Format: share.FormatClash},
-	{ID: "flclash", Name: "FlClash", Platforms: []string{"android", "windows", "macos", "linux"}, Import: "clash://install-config?url={urlenc}", Download: "https://github.com/chen08209/FlClash/releases", Format: share.FormatClash},
-	{ID: "nekobox", Name: "NekoBox", Platforms: []string{"android"}, Import: "sn://subscription?url={urlenc}&name={name}", Download: "https://github.com/MatsuriDayo/NekoBoxForAndroid/releases", Format: share.FormatLinks},
-}
-
 // portal serves the data behind a user's self service page. The token is the only credential.
 func (s *Server) portal(w http.ResponseWriter, r *http.Request) {
 	u, err := s.userByToken(r.Context(), r.PathValue("token"))
@@ -605,6 +593,12 @@ func (s *Server) portal(w http.ResponseWriter, r *http.Request) {
 	}
 	set := defaultSub()
 	if err := s.loadSetting(r.Context(), "subscription", &set); err != nil {
+		internalError(w, err)
+		return
+	}
+
+	text, err := s.subTexts(r.Context(), u, set)
+	if err != nil {
 		internalError(w, err)
 		return
 	}
@@ -621,20 +615,25 @@ func (s *Server) portal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	subURL := s.publicURL(r) + "/sub/" + u.SubToken
+	subURL := s.subLink(r, u.SubToken)
 	formats := map[string]string{}
 	for _, f := range share.Formats {
 		formats[f] = subURL + "/" + f
 	}
+	var next *time.Time
+	if at, resets := nextReset(u.LastReset, u.ResetStrategy); resets {
+		next = &at
+	}
 	ok(w, map[string]any{
 		"user": map[string]any{
 			"username": u.Username, "status": u.Status, "traffic_used": u.TrafficUsed, "traffic_limit": u.TrafficLimit,
-			"expire_at": u.ExpireAt, "reset_strategy": u.ResetStrategy, "last_reset": u.LastReset, "on_hold_days": u.OnHoldDays,
+			"next_reset": next,
+			"expire_at":  u.ExpireAt, "reset_strategy": u.ResetStrategy, "last_reset": u.LastReset, "on_hold_days": u.OnHoldDays,
 			"device_limit": u.DeviceLimit,
 		},
-		"sub_url": subURL, "formats": formats, "links": links, "apps": apps,
-		"title": set.Title, "support_url": set.SupportURL, "announce": set.Announce,
+		"sub_url": subURL, "formats": formats, "links": links, "apps": offeredApps(set.Apps),
+		"title": text.Title, "support_url": text.SupportURL, "announce": text.Announce,
 		"telegram_bot": s.Notify.BotName(r.Context()), "token": u.SubToken,
-		"brand": map[string]string{"logo_url": set.LogoURL, "accent": set.Accent, "footer": set.Footer},
+		"brand": set.PageLook,
 	})
 }

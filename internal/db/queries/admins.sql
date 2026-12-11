@@ -56,7 +56,11 @@ DELETE FROM api_tokens WHERE id = $1 AND admin_id = $2;
 INSERT INTO audit_log (admin_id, admin_name, action, target, detail) VALUES ($1, $2, $3, $4, $5);
 
 -- name: ListAudit :many
-SELECT * FROM audit_log ORDER BY id DESC LIMIT $1 OFFSET $2;
+SELECT * FROM audit_log
+WHERE (sqlc.arg(before)::bigint = 0 OR id < sqlc.arg(before))
+  AND (sqlc.arg(category)::text = '' OR split_part(action, '.', 1) = sqlc.arg(category))
+  AND (sqlc.arg(search)::text = '' OR strpos(lower(concat_ws(' ', admin_name, action, target, detail::text)), lower(sqlc.arg(search))) > 0)
+ORDER BY id DESC LIMIT sqlc.arg(max_rows);
 
 -- name: GetSetting :one
 SELECT value FROM settings WHERE key = $1;

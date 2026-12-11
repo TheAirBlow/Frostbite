@@ -7,8 +7,8 @@
     <Skeleton v-if="shown" :rows="3" :height="120" />
     <div v-else-if="groups.length" class="surface overflow-x-auto p-0">
       <table class="table whitespace-nowrap">
-        <tbody v-for="g in groups" :key="g.daemon.id" class="border-base-300 border-b last:border-b-0">
-          <tr class="bg-base-300/40">
+        <tbody v-for="g in groups" :key="g.daemon.id" class="border-line border-b last:border-b-0">
+          <tr class="bg-base-content/5">
             <td colspan="6" class="px-4 py-3">
               <div class="flex w-0 min-w-full items-center gap-3">
                 <span class="text-xl">{{ flag(g.node.country) }}</span>
@@ -21,7 +21,7 @@
               </div>
             </td>
           </tr>
-          <tr v-for="i in g.inbounds" :key="i.id" class="border-base-300 hover:bg-base-300/30 cursor-pointer" :class="{ 'opacity-55': !i.enabled }" @click="side.open('inbound', i.id)">
+          <tr v-for="i in g.inbounds" :key="i.id" class="border-line hover:bg-base-content/5 cursor-pointer" :class="{ 'opacity-55': !i.enabled }" @click="side.open('inbound', i.id)">
             <td class="w-0 ps-4 max-sm:hidden"><span class="badge badge-primary badge-soft w-28 justify-center">{{ protocolLabels[i.protocol] ?? i.protocol }}</span></td>
             <td class="w-full max-w-0 max-sm:ps-4">
               <p class="truncate font-medium">{{ i.remark || i.tag }}</p>
@@ -46,7 +46,7 @@
               <div class="w-0 min-w-full">
                 <p class="text-base-content/60 mb-2 text-xs">{{ $t('Listens on {ports} and hands each connection to the inbound that owns its server name.', { ports: g.daemon.edge_listen.join(', ') }) }}</p>
                 <div v-if="fronted(g.daemon.id).length" class="flex flex-col gap-1.5">
-                  <button v-for="i in fronted(g.daemon.id)" :key="i.id" class="bg-base-100 border-base-300 hover:border-primary/50 flex items-center gap-3 rounded-lg border px-3 py-2 text-left transition" @click="side.open('inbound', i.id)">
+                  <button v-for="i in fronted(g.daemon.id)" :key="i.id" class="bg-base-100 border-line hover:border-primary/50 flex items-center gap-3 rounded-lg border px-3 py-2 text-left transition" @click="side.open('inbound', i.id)">
                     <Icon name="fa6-solid:arrow-right" size="11" class="text-primary" /><span class="font-medium">{{ i.remark || i.tag }}</span><span class="text-base-content/50 truncate font-mono text-xs">{{ edgeNamesOf(i).join(', ') }}</span>
                   </button>
                 </div>
@@ -80,10 +80,11 @@ const route = useRoute()
 const { t } = useT()
 const side = useSideDrawer()
 
-const { data: nodes, pending: p1 } = useAsyncData('nodes', () => useApi<PanelNode[]>('/nodes'))
+const { data: nodes, pending: p1, refresh: refreshNodes } = useAsyncData('nodes', () => useApi<PanelNode[]>('/nodes'))
 const { data: inbounds, pending: p2, refresh } = useAsyncData('inbounds', () => useApi<Inbound[]>('/inbounds'))
 const shown = useDelayedPending(computed(() => (p1.value || p2.value) && !inbounds.value))
 const picker = ref<boolean | number>(false)
+useLive(['nodes', 'data'], () => Promise.all([refresh(), refreshNodes()]))
 
 const daemons = computed(() => (nodes.value ?? []).flatMap(n => n.daemons))
 const fronted = (edgeId: number) => (inbounds.value ?? []).filter(i => i.edge_daemon_id === edgeId)

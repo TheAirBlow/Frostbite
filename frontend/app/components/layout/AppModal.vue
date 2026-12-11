@@ -1,7 +1,7 @@
 <template>
   <dialog ref="dialog" class="modal" :class="{ 'modal-bottom sm:modal-middle': !fullscreen }" @close="onClose" @cancel.prevent="requestClose">
-    <div class="modal-box flex flex-col gap-0 p-0" :class="[maxWidth, height, fullscreen ? 'h-dvh max-h-dvh w-screen max-sm:max-w-none rounded-none sm:h-auto sm:max-h-[calc(100dvh-5em)] sm:w-11/12 sm:rounded-box' : '']">
-      <header class="border-base-300 flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4">
+    <div class="modal-box flex flex-col gap-0 p-0" :class="[maxWidth, height, fullscreen ? 'h-dvh max-h-dvh w-screen max-sm:max-w-none rounded-none sm:max-h-[calc(100dvh-5em)] sm:w-11/12 sm:rounded-box' : '', fullscreen && !height ? 'sm:h-auto' : '']">
+      <header class="border-line flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4">
         <slot name="header">
           <div class="min-w-0">
             <h2 class="font-display truncate text-xl font-semibold">{{ t(title) }}</h2>
@@ -15,7 +15,7 @@
       <div class="min-h-0 flex-1 overflow-y-auto p-5 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+1.25rem))]">
         <slot />
       </div>
-      <footer v-if="$slots.footer" class="border-base-300 shrink-0 border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <footer v-if="$slots.footer" class="border-line shrink-0 border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <slot name="footer" />
       </footer>
     </div>

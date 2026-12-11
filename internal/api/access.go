@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"frostbite/internal/db"
@@ -111,6 +113,11 @@ func (s *Server) updateSquad(w http.ResponseWriter, r *http.Request) {
 		invalid(w, "name", "name is required")
 		return
 	}
+	cur, err := s.squadSnapshot(r.Context(), id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
 	sq, err := s.Queries.UpdateSquad(r.Context(), db.UpdateSquadParams{ID: id, Name: strings.TrimSpace(req.Name), Note: req.Note})
 	if err != nil {
 		dbError(w, err)
@@ -121,7 +128,9 @@ func (s *Server) updateSquad(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "squad.update", sq.Name, nil)
+	if now, err := s.squadSnapshot(r.Context(), id); err == nil {
+		s.auditChange(r, "squad.update", sq.Name, cur, now)
+	}
 	ok(w, squadResponse{Squad: sq, InboundIDs: orEmpty(req.InboundIDs)})
 }
 
@@ -251,6 +260,11 @@ func (s *Server) updatePlan(w http.ResponseWriter, r *http.Request) {
 		badInput(w, err)
 		return
 	}
+	cur, err := s.Queries.GetPlan(r.Context(), id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
 	p, err := s.Queries.UpdatePlan(r.Context(), db.UpdatePlanParams{
 		ID: id, Name: req.Name, TrafficLimit: req.TrafficLimit, DurationDays: req.DurationDays, ResetStrategy: req.ResetStrategy,
 		StartOnFirstUse: req.StartOnFirstUse, DeviceLimit: req.DeviceLimit, IpLimit: req.IPLimit, SquadIds: orEmpty(req.SquadIDs), Note: req.Note,
@@ -259,7 +273,7 @@ func (s *Server) updatePlan(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	s.audit(r, "plan.update", p.Name, nil)
+	s.auditChange(r, "plan.update", p.Name, cur, p)
 	ok(w, p)
 }
 
@@ -281,4 +295,27 @@ func (s *Server) deletePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "plan.delete", r.PathValue("id"), nil)
 	noContent(w)
+}
+
+// squadSnapshot is a squad with its inbounds, as the audit log compares it.
+func (s *Server) squadSnapshot(ctx context.Context, id int64) (any, error) {
+	sq, err := s.Queries.GetSquad(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.Queries.ListSquadInbounds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var inbounds []int64
+	for _, l := range links {
+		if l.SquadID == id {
+			inbounds = append(inbounds, l.InboundID)
+		}
+	}
+	slices.Sort(inbounds)
+	return struct {
+		db.Squad
+		InboundIDs []int64 `json:"inbound_ids"`
+	}{sq, inbounds}, nil
 }

@@ -35,9 +35,11 @@ var uaRules = []struct {
 	re     *regexp.Regexp
 	format string
 }{
+	// Hiddify's user agent also names clash meta and sing-box
+	{regexp.MustCompile(`(?i)hiddify`), FormatLinks},
 	{regexp.MustCompile(`(?i)clash|mihomo|stash|verge|flclash|koala`), FormatClash},
 	{regexp.MustCompile(`(?i)sing-?box|sfa|sfi|sfm|karing`), FormatSingbox},
-	{regexp.MustCompile(`(?i)v2rayn|v2rayng|nekobox|nekoray|streisand|happ|shadowrocket|hiddify|v2box|foxray|loon|surge`), FormatLinks},
+	{regexp.MustCompile(`(?i)v2rayn|v2rayng|nekobox|nekoray|streisand|happ|shadowrocket|v2box|foxray|loon|surge`), FormatLinks},
 }
 
 // DetectFormat guesses the best format for a client, falling back to share links.
@@ -62,7 +64,7 @@ func ContentType(format string) string {
 }
 
 // Render builds a subscription document. A non-empty patch is merged over the generated config.
-func Render(format string, profiles []spec.Upstream, patch json.RawMessage) ([]byte, error) {
+func Render(format string, profiles []spec.Upstream, patch json.RawMessage, routing Routing) ([]byte, error) {
 	switch format {
 	case FormatRaw, FormatLinks:
 		var lines []string
@@ -77,17 +79,17 @@ func Render(format string, profiles []spec.Upstream, patch json.RawMessage) ([]b
 		}
 		return []byte(body), nil
 	case FormatClash:
-		return renderClash(profiles, patch)
+		return renderClash(profiles, patch, routing)
 	case FormatSingbox:
-		return renderSingbox(profiles, patch)
+		return renderSingbox(profiles, patch, routing)
 	case FormatXray:
-		return renderXray(profiles, patch)
+		return renderXray(profiles, patch, routing)
 	}
 	return nil, fmt.Errorf("unknown format %q", format)
 }
 
 // renderSingbox builds a ready to run sing-box client config.
-func renderSingbox(profiles []spec.Upstream, patch json.RawMessage) ([]byte, error) {
+func renderSingbox(profiles []spec.Upstream, patch json.RawMessage, routing Routing) ([]byte, error) {
 	var tags []string
 	outbounds := []any{}
 	endpoints := []any{}
@@ -120,6 +122,12 @@ func renderSingbox(profiles []spec.Upstream, patch json.RawMessage) ([]byte, err
 	}, outbounds...)
 	outbounds = append(outbounds, map[string]any{"type": "direct", "tag": "direct"})
 
+	routeRules, ruleSets := routing.singboxRules()
+	final := "proxy"
+	if routing.Enabled && routing.DefaultDirect {
+		final = "direct"
+	}
+
 	cfg := map[string]any{
 		"log": map[string]any{"level": "warn"},
 		"dns": map[string]any{
@@ -138,13 +146,16 @@ func renderSingbox(profiles []spec.Upstream, patch json.RawMessage) ([]byte, err
 		"route": map[string]any{
 			"auto_detect_interface":   true,
 			"default_domain_resolver": "local",
-			"rules": []any{
+			"rules": append([]any{
 				map[string]any{"action": "sniff"},
 				map[string]any{"protocol": "dns", "action": "hijack-dns"},
 				map[string]any{"ip_is_private": true, "outbound": "direct"},
-			},
-			"final": "proxy",
+			}, routeRules...),
+			"final": final,
 		},
+	}
+	if len(ruleSets) > 0 {
+		cfg["route"].(map[string]any)["rule_set"] = ruleSets
 	}
 	if err := core.ApplyPatch(cfg, patch); err != nil {
 		return nil, err
@@ -153,7 +164,7 @@ func renderSingbox(profiles []spec.Upstream, patch json.RawMessage) ([]byte, err
 }
 
 // renderXray builds one xray client config per profile, in the array form v2rayN and friends import.
-func renderXray(profiles []spec.Upstream, patch json.RawMessage) ([]byte, error) {
+func renderXray(profiles []spec.Upstream, patch json.RawMessage, routing Routing) ([]byte, error) {
 	var docs []any
 	for _, p := range profiles {
 		o, err := xray.OutboundFor(p, "proxy")
@@ -174,9 +185,7 @@ func renderXray(profiles []spec.Upstream, patch json.RawMessage) ([]byte, error)
 				map[string]any{"tag": "direct", "protocol": "freedom"},
 				map[string]any{"tag": "block", "protocol": "blackhole"},
 			}, extra...),
-			"routing": map[string]any{"domainStrategy": "IPIfNonMatch", "rules": []any{
-				map[string]any{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "direct"},
-			}},
+			"routing": map[string]any{"domainStrategy": "IPIfNonMatch", "rules": routing.xrayRules()},
 		}
 		if err := core.ApplyPatch(cfg, patch); err != nil {
 			return nil, err
@@ -211,7 +220,7 @@ func xrayFragment(p spec.Upstream, o map[string]any) []any {
 }
 
 // renderClash builds a mihomo config with a url-test group.
-func renderClash(profiles []spec.Upstream, patch json.RawMessage) ([]byte, error) {
+func renderClash(profiles []spec.Upstream, patch json.RawMessage, routing Routing) ([]byte, error) {
 	var proxies []any
 	var names []string
 	for _, p := range profiles {
@@ -234,7 +243,7 @@ func renderClash(profiles []spec.Upstream, patch json.RawMessage) ([]byte, error
 			map[string]any{"name": "proxy", "type": "select", "proxies": append([]string{"auto"}, names...)},
 			map[string]any{"name": "auto", "type": "url-test", "proxies": names, "url": "https://www.gstatic.com/generate_204", "interval": 180},
 		},
-		"rules": []string{"GEOIP,PRIVATE,DIRECT,no-resolve", "MATCH,proxy"},
+		"rules": routing.clashRules(),
 	}
 	if err := core.ApplyPatch(cfg, patch); err != nil {
 		return nil, err

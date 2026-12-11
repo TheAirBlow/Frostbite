@@ -16,8 +16,8 @@ import (
 	"frostbite/internal/metrics"
 )
 
-// SetBaseURL tells the bot how to write subscription links.
-func (s *Service) SetBaseURL(base string) { s.base = strings.TrimRight(base, "/") }
+// SetSubBase tells the bot how to write subscription links.
+func (s *Service) SetSubBase(base func(context.Context) string) { s.base = base }
 
 // update is the part of a Telegram update the bot reads.
 type update struct {
@@ -112,10 +112,14 @@ func (s *Service) command(ctx context.Context, t Telegram, chat int64, text stri
 		if !linked {
 			return notLinked
 		}
-		if s.base == "" {
+		var base string
+		if s.base != nil {
+			base = s.base(ctx)
+		}
+		if base == "" {
 			return "The panel address is not set, ask your administrator."
 		}
-		return fmt.Sprintf("Your subscription:\n<code>%s/sub/%s</code>", s.base, user.SubToken)
+		return fmt.Sprintf("Your subscription:\n<code>%s/u/%s</code>", base, user.SubToken)
 	}
 
 	if !admin {

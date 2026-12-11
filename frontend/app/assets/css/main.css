@@ -81,8 +81,18 @@
   --font-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
+/* Borders, dividers and bar tracks. Mixed from the text colour, so it shows on every surface of every theme. */
+@theme inline {
+  --color-line: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+}
+
 html {
   scrollbar-gutter: stable;
+}
+
+/* a user page in a theme of its own would show the root theme in the empty gutter */
+html:has(> body[data-theme]) {
+  scrollbar-gutter: auto;
 }
 
 /* Tailwind v4 preflight no longer sets a pointer cursor on buttons */
@@ -140,7 +150,7 @@ textarea::placeholder,
 
 /* soft frosted surface used by cards that sit on the ambient glow */
 .surface {
-  @apply bg-base-200 border-base-300 rounded-box border;
+  @apply bg-base-200 border-line rounded-box border;
 }
 
 /* daisyUI's ghost badge fills with base-200 too, so on a card it reads as bare text */
@@ -202,29 +212,34 @@ textarea::placeholder,
   }
 }
 
-:root:root {
-  --vis-tooltip-background-color: var(--color-base-100);
-  --vis-tooltip-border-color: var(--color-base-300);
-  --vis-tooltip-text-color: var(--color-base-content);
-  --vis-tooltip-backdrop-filter: none;
+/* amber as text washes out on light themes, so it leans towards the text colour */
+.text-warning,
+.badge-soft.badge-warning,
+.btn-soft.btn-warning:not(.btn-error, :hover, :active, :focus-visible) {
+  color: color-mix(in oklab, var(--color-warning) 70%, var(--color-base-content));
+}
 
-  --vis-axis-tick-color: var(--color-base-300);
-  --vis-axis-domain-color: var(--color-base-300);
-  --vis-axis-grid-color: var(--color-base-300);
-  --vis-axis-label-color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
-  --vis-axis-tick-label-color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+/* nuxt-charts ships these in a cascade layer, so unlayered rules win over its light defaults */
+.vue-chrts,
+.vc-tooltip {
+  --vc-tooltip-bg: var(--color-base-100);
+  --vc-tooltip-fg: var(--color-base-content);
+  --vc-tooltip-muted: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+  --vc-tooltip-border: var(--color-line);
+  --vc-tooltip-radius: var(--radius-field);
+  --vc-grid-color: var(--color-line);
+  --vc-axis-line-color: var(--color-line);
+  --vc-surface-bg: var(--color-base-200);
+  --vc-tick-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  --vc-axis-label-color: var(--color-base-content);
+  --vc-legend-color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+  --vc-hover-fill: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
 
-  --vis-legend-label-color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
-
-  --vis-crosshair-line-stroke-color: color-mix(in oklab, var(--color-base-content) 40%, transparent);
-  --vis-crosshair-circle-stroke-color: var(--color-base-100);
-
-  --vis-tooltip-title-color: var(--color-base-content);
-  --vis-tooltip-title-border-bottom: 1px solid var(--color-base-300);
-  --vis-tooltip-label-color: var(--color-base-content);
-  --vis-tooltip-value-color: var(--color-base-content);
-
-  --vis-donut-background-color: var(--color-base-200);
-  --vis-donut-central-label-text-color: var(--color-base-content);
-  --vis-donut-central-sub-label-text-color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+/* the CSS reset outranks the library's layer and strips this */
+.vc-tooltip {
+  padding: 0.5rem 0.75rem;
+}
+.vc-tooltip__label {
+  margin-bottom: 0.25rem;
 }

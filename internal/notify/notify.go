@@ -118,7 +118,7 @@ type Service struct {
 	queue  chan Event
 	online func(daemonID int64) bool
 	dirty  func()
-	base   string
+	base   func(context.Context) string
 
 	mu       sync.Mutex
 	cached   Settings

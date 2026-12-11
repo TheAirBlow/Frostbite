@@ -6,7 +6,7 @@
       {{ t(title) }}
     </summary>
 
-    <div class="bg-base-100 border-base-300 mt-2 flex flex-col gap-3 rounded-[0.75rem] border p-2">
+    <div class="bg-base-100 border-line mt-2 flex flex-col gap-3 rounded-[0.75rem] border p-2">
       <section v-for="g in groups" :key="g.label">
         <h5 class="text-base-content/50 px-2 pb-1 text-[0.65rem] font-semibold tracking-wider uppercase">{{ t(g.label) }}</h5>
         <ul>
@@ -30,9 +30,9 @@
         </ul>
       </section>
 
-      <p class="border-base-300 text-base-content/50 flex items-start gap-2 border-t px-2 pt-2">
+      <p class="border-line text-base-content/50 flex items-start gap-2 border-t px-2 pt-2">
         <Icon name="fa6-solid:circle-info" size="11" class="mt-0.5 shrink-0" />
-        {{ t('Add :upper or :lower to change the case, like {protocol:upper}. Unknown placeholders are left as written.') }}
+        {{ t('Add :upper or :lower to change the case, like {user:upper}. Unknown placeholders are left as written.') }}
       </p>
     </div>
   </details>
@@ -40,14 +40,14 @@
 
 <script setup lang="ts">
 // `insert` adds a clicked placeholder to the field the reference belongs to; without it a click copies it.
-const props = withDefaults(defineProps<{ names: string[], title?: string, insert?: (token: string) => void }>(), { title: 'Placeholders', insert: undefined })
+const props = withDefaults(defineProps<{ names: string[], title?: string, insert?: (token: string) => void, grouping?: { label: string, names: string[] }[] }>(), { title: 'Placeholders', insert: undefined, grouping: () => placeholderGroups })
 const { t } = useT()
 const { copy } = useClipboard()
 const copied = ref('')
 
 const braced = (name: string) => `{${name}}`
 
-const groups = computed(() => placeholderGroups
+const groups = computed(() => props.grouping
   .map(g => ({ label: g.label, names: g.names.filter(n => props.names.includes(n)) }))
   .filter(g => g.names.length))
 

@@ -86,7 +86,7 @@ const formApi = useForm(() => ({ file: dbFile.value?.name ?? '', data: text.valu
 const { loading: working, run } = useAsyncAction(async (dry: boolean) => {
   if (source.value === 'db') {
     try {
-      report.value = await $fetch<ImportReport>('/api/users/import-db', {
+      report.value = await $fetch<ImportReport>(withBase('/api/users/import-db'), {
         method: 'POST', body: dbFile.value, headers: { 'Content-Type': 'application/octet-stream' },
         query: { dry_run: dry ? '1' : '0', squads: squadIds.value.join(',') },
       })

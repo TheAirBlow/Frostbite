@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ type userResponse struct {
 
 // newUserResponse decorates a user.
 func (s *Server) newUserResponse(r *http.Request, u db.User, squads []int64, online map[int64]bool) userResponse {
-	return userResponse{User: u, SquadIDs: orEmpty(squads), Online: online[u.ID], SubURL: s.publicURL(r) + "/sub/" + u.SubToken, Manageable: true}
+	return userResponse{User: u, SquadIDs: orEmpty(squads), Online: online[u.ID], SubURL: s.subLink(r, u.SubToken), Manageable: true}
 }
 
 // restricted strips the secrets from a user the caller may not fully manage.
@@ -176,7 +177,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 			TrafficLimit: row.TrafficLimit, TrafficUsed: row.TrafficUsed, TrafficLifetime: row.TrafficLifetime, ResetStrategy: row.ResetStrategy,
 			LastReset: row.LastReset, ExpireAt: row.ExpireAt, OnHoldDays: row.OnHoldDays, DeviceLimit: row.DeviceLimit, IpLimit: row.IpLimit,
 			Tags: row.Tags, Note: row.Note, Email: row.Email, TelegramID: row.TelegramID, PlanID: row.PlanID, OwnerID: row.OwnerID,
-			OnlineAt: row.OnlineAt, BlockedUntil: row.BlockedUntil, SubLastAt: row.SubLastAt, SubLastUa: row.SubLastUa, CreatedAt: row.CreatedAt,
+			OnlineAt: row.OnlineAt, BlockedUntil: row.BlockedUntil, SubLastAt: row.SubLastAt, SubLastUa: row.SubLastUa, CreatedAt: row.CreatedAt, Sub: row.Sub,
 		}
 		items[i] = s.newUserResponse(r, u, squads[row.ID], online)
 		if !sc.manages(u, nodes[u.ID]) {
@@ -466,12 +467,23 @@ func (s *Server) createUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.MarkDirty()
 	s.audit(r, "user.batch", req.Prefix, map[string]any{"count": req.Count})
-	base := s.publicURL(r)
 	links := make([]string, len(out))
 	for i, u := range out {
-		links[i] = base + "/sub/" + u.SubToken
+		links[i] = s.subLink(r, u.SubToken)
 	}
 	created(w, map[string]any{"users": out, "links": links})
+}
+
+// userSnapshot is a user as the audit log compares it.
+type userSnapshot struct {
+	db.User
+	SquadIDs []int64 `json:"squad_ids"`
+}
+
+func sortedIDs(ids []int64) []int64 {
+	out := slices.Clone(ids)
+	slices.Sort(out)
+	return out
 }
 
 // updateUser edits a user.
@@ -521,6 +533,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	hadSquads, err := s.Queries.ListUserSquadIDs(r.Context(), cur.ID)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+
 	u, err := s.Queries.UpdateUser(r.Context(), db.UpdateUserParams{
 		ID: cur.ID, Username: req.Username, Status: status, TrafficLimit: req.TrafficLimit, ResetStrategy: req.ResetStrategy,
 		ExpireAt: req.ExpireAt, OnHoldDays: req.OnHoldDays, DeviceLimit: req.DeviceLimit, IpLimit: req.IPLimit, Tags: orEmpty(req.Tags),
@@ -553,10 +571,10 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "user.update", u.Username, nil)
 
 	u, _ = s.Queries.GetUser(r.Context(), u.ID)
 	squads, _ := s.Queries.ListUserSquadIDs(r.Context(), u.ID)
+	s.auditChange(r, "user.update", u.Username, userSnapshot{cur, sortedIDs(hadSquads)}, userSnapshot{u, sortedIDs(squads)})
 	ok(w, s.newUserResponse(r, u, squads, s.onlineSet()))
 }
 
@@ -810,7 +828,7 @@ func (s *Server) userLinks(w http.ResponseWriter, r *http.Request) {
 			out = append(out, r)
 		}
 	}
-	ok(w, map[string]any{"sub_url": s.publicURL(r) + "/sub/" + u.SubToken, "links": out})
+	ok(w, map[string]any{"sub_url": s.subLink(r, u.SubToken), "links": out})
 }
 
 // userDevices lists the devices that fetched a user's subscription.

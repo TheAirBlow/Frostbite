@@ -38,7 +38,7 @@ function reset() {
 }
 
 const { loading: saving, run: save } = useAsyncAction(async () => {
-  await useApi(`/users/${props.user.id}`, { method: 'PUT', body: updateBody(form.value) })
+  await useApi(`/users/${props.user.id}`, { method: 'PUT', body: updateBody(form.value, props.user.expire_at) })
   emit('changed')
 }, 'Saved.', formApi)
 </script>

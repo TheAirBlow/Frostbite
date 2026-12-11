@@ -8,6 +8,8 @@ package db
 import (
 	"context"
 	"encoding/json"
+
+	"frostbite/internal/spec"
 )
 
 const addSquadInbounds = `-- name: AddSquadInbounds :exec
@@ -80,7 +82,7 @@ func (q *Queries) CreatePlan(ctx context.Context, arg CreatePlanParams) (Plan, e
 }
 
 const createSquad = `-- name: CreateSquad :one
-INSERT INTO squads (name, note) VALUES ($1, $2) RETURNING id, name, note
+INSERT INTO squads (name, note) VALUES ($1, $2) RETURNING id, name, note, sub
 `
 
 type CreateSquadParams struct {
@@ -91,7 +93,12 @@ type CreateSquadParams struct {
 func (q *Queries) CreateSquad(ctx context.Context, arg CreateSquadParams) (Squad, error) {
 	row := q.db.QueryRow(ctx, createSquad, arg.Name, arg.Note)
 	var i Squad
-	err := row.Scan(&i.ID, &i.Name, &i.Note)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Note,
+		&i.Sub,
+	)
 	return i, err
 }
 
@@ -223,13 +230,18 @@ func (q *Queries) GetPlan(ctx context.Context, id int64) (Plan, error) {
 }
 
 const getSquad = `-- name: GetSquad :one
-SELECT id, name, note FROM squads WHERE id = $1
+SELECT id, name, note, sub FROM squads WHERE id = $1
 `
 
 func (q *Queries) GetSquad(ctx context.Context, id int64) (Squad, error) {
 	row := q.db.QueryRow(ctx, getSquad, id)
 	var i Squad
-	err := row.Scan(&i.ID, &i.Name, &i.Note)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Note,
+		&i.Sub,
+	)
 	return i, err
 }
 
@@ -309,7 +321,7 @@ func (q *Queries) ListSquadInbounds(ctx context.Context) ([]SquadInbound, error)
 }
 
 const listSquads = `-- name: ListSquads :many
-SELECT id, name, note FROM squads ORDER BY id
+SELECT id, name, note, sub FROM squads ORDER BY id
 `
 
 func (q *Queries) ListSquads(ctx context.Context) ([]Squad, error) {
@@ -321,7 +333,12 @@ func (q *Queries) ListSquads(ctx context.Context) ([]Squad, error) {
 	var items []Squad
 	for rows.Next() {
 		var i Squad
-		if err := rows.Scan(&i.ID, &i.Name, &i.Note); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Note,
+			&i.Sub,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -393,6 +410,47 @@ func (q *Queries) ListSubTemplates(ctx context.Context) ([]SubTemplate, error) {
 	return items, nil
 }
 
+const listUserSquadSubs = `-- name: ListUserSquadSubs :many
+SELECT s.sub FROM squads s JOIN user_squads us ON us.squad_id = s.id WHERE us.user_id = $1 ORDER BY s.id
+`
+
+func (q *Queries) ListUserSquadSubs(ctx context.Context, userID int64) ([]spec.SubOverrides, error) {
+	rows, err := q.db.Query(ctx, listUserSquadSubs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []spec.SubOverrides
+	for rows.Next() {
+		var sub spec.SubOverrides
+		if err := rows.Scan(&sub); err != nil {
+			return nil, err
+		}
+		items = append(items, sub)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setSquadSub = `-- name: SetSquadSub :execrows
+UPDATE squads SET sub = $2 WHERE id = $1
+`
+
+type SetSquadSubParams struct {
+	ID  int64             `db:"id" json:"id"`
+	Sub spec.SubOverrides `db:"sub" json:"sub"`
+}
+
+func (q *Queries) SetSquadSub(ctx context.Context, arg SetSquadSubParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSquadSub, arg.ID, arg.Sub)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updatePlan = `-- name: UpdatePlan :one
 UPDATE plans SET name = $2, traffic_limit = $3, duration_days = $4, reset_strategy = $5, start_on_first_use = $6,
     device_limit = $7, ip_limit = $8, squad_ids = $9, note = $10
@@ -442,7 +500,7 @@ func (q *Queries) UpdatePlan(ctx context.Context, arg UpdatePlanParams) (Plan, e
 }
 
 const updateSquad = `-- name: UpdateSquad :one
-UPDATE squads SET name = $2, note = $3 WHERE id = $1 RETURNING id, name, note
+UPDATE squads SET name = $2, note = $3 WHERE id = $1 RETURNING id, name, note, sub
 `
 
 type UpdateSquadParams struct {
@@ -454,7 +512,12 @@ type UpdateSquadParams struct {
 func (q *Queries) UpdateSquad(ctx context.Context, arg UpdateSquadParams) (Squad, error) {
 	row := q.db.QueryRow(ctx, updateSquad, arg.ID, arg.Name, arg.Note)
 	var i Squad
-	err := row.Scan(&i.ID, &i.Name, &i.Note)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Note,
+		&i.Sub,
+	)
 	return i, err
 }
 

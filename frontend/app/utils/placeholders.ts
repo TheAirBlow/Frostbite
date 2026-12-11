@@ -28,6 +28,16 @@ export const placeholderHints: Record<string, string> = {
   uuid: 'The user\'s UUID',
   password: 'The user\'s password',
   name: 'Destination name, with its placeholders filled in',
+  status: 'Account status, like active',
+  expire_date: 'Expiry date, or ∞',
+  days_left: 'Days until expiry, or ∞',
+  traffic_used: 'Traffic used',
+  traffic_limit: 'Traffic limit, or ∞',
+  traffic_left: 'Traffic left, or ∞',
+  traffic_period: 'How often traffic resets, like month',
+  reset_days: 'Length of the current period in days',
+  reset_date: 'Date of the next reset',
+  reset_in: 'Days until the next reset',
 }
 
 export const remarkPlaceholders = ['node', 'country', 'flag', 'country_name', 'inbound', 'protocol', 'transport', 'security', 'user', 'host', 'port']
@@ -45,6 +55,12 @@ export const placeholderGroups: { label: string, names: string[] }[] = [
   { label: 'Destination', names: ['remark', 'route', 'name'] },
   { label: 'Destination inbound', names: routeInboundPlaceholders },
   { label: 'Credentials', names: ['uuid', 'password'] },
+]
+
+// the same for subscription texts
+export const subPlaceholderGroups = [
+  { label: 'Account', names: ['user', 'status', 'expire_date', 'days_left'] },
+  { label: 'Traffic', names: ['traffic_used', 'traffic_limit', 'traffic_left', 'traffic_period', 'reset_days', 'reset_date', 'reset_in'] },
 ]
 
 // a template with a placeholder added at the end, a space apart from what is already there

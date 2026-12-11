@@ -18,9 +18,12 @@ interface ApiOptions {
 }
 
 export async function useApi<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  // rendering on the server has to pass the visitor's headers on to the panel
+  const fetcher = (import.meta.server ? useRequestFetch() : $fetch) as typeof $fetch
+  const baseURL = withBase('/api')
   try {
-    return await $fetch<T>(path, {
-      baseURL: '/api',
+    return await fetcher<T>(path, {
+      baseURL,
       method: opts.method ?? 'GET',
       query: opts.query,
       body: opts.body,

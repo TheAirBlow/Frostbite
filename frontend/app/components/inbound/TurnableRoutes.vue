@@ -10,7 +10,7 @@
 
     <p v-if="!model.length" class="text-warning text-sm" data-field="options.t_routes" :data-field-error="rootError ? '' : undefined">{{ rootError ? $t(rootError) : $t('No destinations yet. Without one the tunnel leads nowhere.') }}</p>
 
-    <article v-for="(r, i) in model" :key="i" class="bg-base-100 border-base-300 flex flex-col gap-3 rounded-xl border p-3">
+    <article v-for="(r, i) in model" :key="i" class="bg-base-100 border-line flex flex-col gap-3 rounded-xl border p-3">
       <div class="flex items-center gap-2">
         <span class="badge badge-primary badge-soft font-mono">{{ r.id || '?' }}</span>
         <span class="text-base-content/60 min-w-0 flex-1 truncate text-sm">{{ r.name || r.target || $t('New destination') }}</span>
@@ -31,7 +31,7 @@
         </FormField>
       </div>
 
-      <div class="border-base-300 flex flex-col gap-3 border-t pt-3">
+      <div class="border-line flex flex-col gap-3 border-t pt-3">
         <FormField label="What other apps get" :name="`options.t_routes.${i}.kind`" hint="Which destination other VPN apps get.">
           <select class="select w-full" :value="kindOf(r)" @change="setKind(r, ($event.target as HTMLSelectElement).value as Kind)">
             <option value="external">{{ $t('Nothing, only Turnable apps see it') }}</option>

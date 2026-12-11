@@ -24,6 +24,13 @@ services:
     environment:
       FROSTBITE_DATABASE_URL: postgres://frostbite:${POSTGRES_PASSWORD}@postgres:5432/frostbite?sslmode=disable
       FROSTBITE_SERVER_PUBLIC_URL: ${FROSTBITE_PUBLIC_URL:-}
+      # FROSTBITE_PUBLIC_URL and these are defaults for Settings -> Network, see .env.example
+      FROSTBITE_SUB_URL: ${FROSTBITE_SUB_URL:-}
+      FROSTBITE_TRUSTED_PROXIES: ${FROSTBITE_TRUSTED_PROXIES:-}
+      FROSTBITE_IP_HEADER: ${FROSTBITE_IP_HEADER:-}
+      FROSTBITE_PREFIX_HEADER: ${FROSTBITE_PREFIX_HEADER:-}
+      FROSTBITE_HOST_HEADER: ${FROSTBITE_HOST_HEADER:-}
+      FROSTBITE_PROTO_HEADER: ${FROSTBITE_PROTO_HEADER:-}
       FROSTBITE_AUTH_BOOTSTRAP_USER: ${FROSTBITE_ADMIN_USER:-admin}
       FROSTBITE_AUTH_BOOTSTRAP_PASS: ${FROSTBITE_ADMIN_PASS:-}
       FROSTBITE_AUTH_COOKIE_SECURE: ${FROSTBITE_COOKIE_SECURE:-false}
@@ -43,6 +50,7 @@ services:
 
   # Server rendered web interface. It proxies /api, /sub, /node and the daemon websocket to the panel.
   # Put nginx or Caddy in front of it for TLS and have them set X-Real-IP to the client address.
+  # Which proxies and headers are believed is set in the panel under Settings -> Network.
   web:
     build: ./frontend
     restart: unless-stopped
@@ -51,7 +59,6 @@ services:
         condition: service_healthy
     environment:
       NUXT_BACKEND_URL: http://panel:8080
-      FROSTBITE_IP_HEADER: ${FROSTBITE_IP_HEADER:-X-Real-IP}
     ports:
       - "${FROSTBITE_PORT:-8080}:3000"
 

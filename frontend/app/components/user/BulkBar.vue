@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div class="fixed inset-x-0 bottom-20 z-40 flex justify-center px-3 sm:bottom-6 sm:pl-20">
-      <div class="bg-base-200 border-base-300 flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border p-2 shadow-2xl">
+      <div class="bg-base-200 border-line flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border p-2 shadow-2xl">
         <span class="px-2 text-sm font-medium">{{ ids.length }} selected</span>
         <button class="btn btn-sm btn-ghost" @click="ask('extend')"><Icon name="fa6-solid:calendar-plus" size="13" /> {{ $t('Extend') }}</button>
         <button class="btn btn-sm btn-ghost" @click="ask('add_traffic')"><Icon name="fa6-solid:database" size="13" /> {{ $t('Traffic') }}</button>

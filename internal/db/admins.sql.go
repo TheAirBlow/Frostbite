@@ -411,16 +411,27 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]Admin, error) {
 }
 
 const listAudit = `-- name: ListAudit :many
-SELECT id, admin_id, admin_name, action, target, detail, created_at FROM audit_log ORDER BY id DESC LIMIT $1 OFFSET $2
+SELECT id, admin_id, admin_name, action, target, detail, created_at FROM audit_log
+WHERE ($1::bigint = 0 OR id < $1)
+  AND ($2::text = '' OR split_part(action, '.', 1) = $2)
+  AND ($3::text = '' OR strpos(lower(concat_ws(' ', admin_name, action, target, detail::text)), lower($3)) > 0)
+ORDER BY id DESC LIMIT $4
 `
 
 type ListAuditParams struct {
-	Limit  int32 `db:"limit" json:"limit"`
-	Offset int32 `db:"offset" json:"offset"`
+	Before   int64  `db:"before" json:"before"`
+	Category string `db:"category" json:"category"`
+	Search   string `db:"search" json:"search"`
+	MaxRows  int32  `db:"max_rows" json:"max_rows"`
 }
 
 func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLog, error) {
-	rows, err := q.db.Query(ctx, listAudit, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, listAudit,
+		arg.Before,
+		arg.Category,
+		arg.Search,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}

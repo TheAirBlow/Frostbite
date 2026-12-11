@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"frostbite/internal/db"
+	"frostbite/internal/hub"
 	"frostbite/internal/metrics"
 )
 
@@ -151,6 +151,9 @@ func (m authMux) Auth(pattern string, handler http.HandlerFunc) {
 			ctx = context.WithValue(ctx, scopeCtxKey, sc)
 		}
 		handler.ServeHTTP(w, r.WithContext(ctx))
+		if r.Method != http.MethodGet {
+			m.server.Hub.Events.Publish(hub.TopicData)
+		}
 	}))
 }
 
@@ -267,7 +270,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ttl := s.Config.Auth.SessionTTL
 	err = s.Queries.CreateSession(r.Context(), db.CreateSessionParams{
-		AdminID: admin.ID, TokenHash: HashToken(token), UserAgent: r.UserAgent(), Ip: clientIP(r), ExpiresAt: time.Now().Add(ttl),
+		AdminID: admin.ID, TokenHash: HashToken(token), UserAgent: r.UserAgent(), Ip: s.clientIP(r), ExpiresAt: time.Now().Add(ttl),
 	})
 	if err != nil {
 		internalError(w, err)
@@ -414,33 +417,4 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noContent(w)
-}
-
-// clientIP guesses the caller's address, trusting the proxy header the frontend sets.
-func clientIP(r *http.Request) string {
-	if f := r.Header.Get("X-Forwarded-For"); f != "" {
-		first, _, _ := strings.Cut(f, ",")
-		return strings.TrimSpace(first)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// audit records an admin action.
-func (s *Server) audit(r *http.Request, action, target string, detail any) {
-	admin, _ := AdminFromContext(r.Context())
-	metrics.AuditEvents.WithLabelValues(action).Inc()
-	raw := []byte("{}")
-	if detail != nil {
-		if b, err := jsonMarshal(detail); err == nil {
-			raw = b
-		}
-	}
-	err := s.Queries.InsertAudit(r.Context(), db.InsertAuditParams{AdminID: &admin.ID, AdminName: admin.Username, Action: action, Target: target, Detail: raw})
-	if err != nil {
-		slog.Warn("api: audit write failed", "err", err)
-	}
 }

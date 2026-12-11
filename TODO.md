@@ -9,3 +9,4 @@ Done: panel, Xray / sing-box / edge daemons, nodes, inbounds, hosts, squads and 
 - PROXY protocol for sing-box inbounds behind an edge (upstream removed it)
 - SSH client profiles (there is no SSH server in the panel)
 - WireGuard for Xray: its WireGuard inbound reports no per-user traffic, so quotas would not work
+- Subscription headers, app options and client routing: checked against client sources and Happ's docs, never against a running app. Non-ASCII text in Happ options other than the title and announcement is sent as raw UTF-8, which Happ may not decode

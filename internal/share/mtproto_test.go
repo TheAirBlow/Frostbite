@@ -27,7 +27,7 @@ func TestMTProtoSkippedByClientFormats(t *testing.T) {
 	mt := spec.Upstream{Name: "tg", Protocol: spec.ProtoMTProto, Address: "1.2.3.4", Port: 443, Password: "00112233445566778899aabbccddeeff", Options: spec.Options{MTMode: "padded"}}
 	ss := spec.Upstream{Name: "ss", Protocol: spec.ProtoShadowsocks, Address: "1.2.3.4", Port: 8388, Password: "pw", Options: spec.Options{Method: "aes-128-gcm"}}
 	for _, f := range []string{FormatSingbox, FormatClash, FormatXray, FormatLinks, FormatRaw} {
-		out, err := Render(f, []spec.Upstream{mt, ss}, nil)
+		out, err := Render(f, []spec.Upstream{mt, ss}, nil, Routing{})
 		if err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}

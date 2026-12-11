@@ -24,6 +24,7 @@ type Server struct {
 	Warp    *warp.Client // nil uses the real api
 
 	topo topoCache
+	net  networkCache
 }
 
 // Register mounts every panel route onto mux.
@@ -44,6 +45,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerWarp(api)
 	s.registerSub(api)
 	api.HandleFunc("GET /health", s.health)
+	api.HandleFunc("GET /proxy", s.proxyInfo)
+	api.Auth("GET /events", s.events)
 	mux.Handle("/api/", http.StripPrefix("/api", api))
 	mux.Handle(link.Path, s.Hub.Handler())
 	s.registerPublicSub(mux)

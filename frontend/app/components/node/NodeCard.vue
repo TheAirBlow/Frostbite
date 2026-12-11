@@ -1,5 +1,5 @@
 <template>
-  <section class="surface p-4" :class="{ 'opacity-60': !node.enabled }">
+  <section class="surface flex flex-col p-4" :class="{ 'opacity-60': !node.enabled }">
     <div class="flex items-start gap-3">
       <span class="text-3xl leading-none">{{ flag(node.country) }}</span>
       <div class="min-w-0 flex-1">
@@ -18,8 +18,8 @@
       <UsageBar :used="node.traffic_used" :limit="node.traffic_limit" />
     </div>
 
-    <div class="mt-4 flex flex-col gap-2">
-      <div v-for="d in node.daemons" :key="d.id" class="bg-base-100 border-base-300 rounded-xl border p-3" :class="{ 'opacity-60': !d.enabled }">
+    <div class="my-4 flex flex-col gap-2">
+      <div v-for="d in node.daemons" :key="d.id" class="bg-base-100 border-line rounded-xl border p-3" :class="{ 'opacity-60': !d.enabled }">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Dot :tone="tone(d)" :pulse="d.live.online && tone(d) === 'success'" />
           <div class="min-w-0 flex-1">
@@ -35,7 +35,7 @@
           </div>
           <div class="dropdown dropdown-end">
             <button tabindex="0" class="btn btn-ghost btn-xs btn-square"><Icon name="fa6-solid:ellipsis-vertical" size="13" /></button>
-            <ul tabindex="0" class="dropdown-content menu bg-base-200 border-base-300 rounded-box z-30 w-52 border p-2 shadow-xl">
+            <ul tabindex="0" class="dropdown-content menu bg-base-200 border-line rounded-box z-30 w-52 border p-2 shadow-xl">
               <li><button @click="emit('preview', d)"><Icon name="fa6-solid:code" size="12" /> {{ $t('Show config') }}</button></li>
               <li><button :disabled="!d.live.online" @click="emit('logs', d)"><Icon name="fa6-solid:terminal" size="12" /> {{ $t('Logs') }}</button></li>
               <li><button :disabled="!d.live.online" @click="restart(d.id)"><Icon name="fa6-solid:rotate" size="12" /> {{ $t('Restart core') }}</button></li>
@@ -62,7 +62,7 @@
       <p v-if="!node.daemons.length" class="text-base-content/50 px-1 py-2 text-sm">{{ $t('Nothing runs here yet. Add a daemon to start serving traffic.') }}</p>
     </div>
 
-    <button class="btn btn-sm btn-soft btn-primary mt-3" @click="emit('add-daemon')"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add daemon') }}</button>
+    <button class="btn btn-sm btn-soft btn-primary mt-auto self-start" @click="emit('add-daemon')"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add daemon') }}</button>
 
     <AppModal v-if="enrollment" :title="$t('New token')" :subtitle="enrollment.daemon.name" max-width="max-w-xl" @close="enrollment = null">
       <EnrollPanel :enrollment="enrollment.data" :kind="enrollment.daemon.kind" />

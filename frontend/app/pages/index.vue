@@ -18,7 +18,7 @@
 
     <div class="mt-4 grid gap-4 xl:grid-cols-3">
       <Section :title="t('dash.traffic')" :class="statusSlices.length > 1 ? 'xl:col-span-2' : 'xl:col-span-3'">
-        <div v-if="!shown && series.length === 0" class="text-base-content/50 flex h-32 flex-col items-center justify-center gap-2 text-sm sm:h-60">
+        <div v-if="!shown && !data?.traffic.series.length" class="text-base-content/50 flex h-32 flex-col items-center justify-center gap-2 text-sm sm:h-60">
           <Icon name="fa6-solid:chart-area" size="22" />
           {{ $t('No traffic yet') }}
         </div>
@@ -26,7 +26,7 @@
           <Transition name="fade">
             <div v-if="shown" class="skeleton absolute inset-0" />
           </Transition>
-          <AreaChart v-if="series.length" :data="series" :categories="categories" :height="230" :x-formatter="xFormatter" :y-formatter="(v: number) => formatBytes(v)" :curve-type="CurveType.MonotoneX" :duration="0" :tooltip-title-formatter="titleFormatter" />
+          <TrafficChart v-if="data?.traffic.series.length" :points="data.traffic.series" :range="range" :height="230" />
         </div>
       </Section>
 
@@ -49,7 +49,7 @@
       <div v-if="nodes?.length" class="-mx-2 -my-3 overflow-x-auto">
         <table class="table text-xs whitespace-nowrap tabular-nums [&_td]:px-2">
           <tbody>
-            <tr v-for="n in nodes" :key="n.id" class="border-base-300">
+            <tr v-for="n in nodes" :key="n.id" class="border-line">
               <td class="w-0 text-xl">{{ flag(n.country) }}</td>
               <td class="w-full max-w-0">
                 <p class="truncate text-sm font-medium">{{ n.name }}</p>
@@ -90,19 +90,19 @@
         <div class="flex flex-col gap-2.5">
           <div v-for="n in byNode" :key="n.id">
             <div class="flex items-center justify-between text-sm"><span>{{ flag(n.country) }} {{ n.name }}</span><span class="text-base-content/60 text-xs">{{ formatBytes(n.total) }}</span></div>
-            <div class="bg-base-300 mt-1 h-1 overflow-hidden rounded-full"><div class="bg-secondary h-full rounded-full" :style="{ width: `${(n.total / byNode[0]!.total) * 100}%` }" /></div>
+            <div class="bg-line mt-1 h-1 overflow-hidden rounded-full"><div class="bg-secondary h-full rounded-full" :style="{ width: `${(n.total / byNode[0]!.total) * 100}%` }" /></div>
           </div>
         </div>
       </Section>
 
       <Section v-if="data?.top.length" :title="t('dash.topUsers')">
         <div class="flex flex-col gap-2.5">
-          <button v-for="u in data!.top" :key="u.id" class="hover:bg-base-300/40 -mx-2 rounded-lg px-2 py-1 text-left" @click="side.open('user', u.id)">
+          <button v-for="u in data!.top" :key="u.id" class="hover:bg-base-content/5 -mx-2 rounded-lg px-2 py-1 text-left" @click="side.open('user', u.id)">
             <div class="flex items-center justify-between text-sm">
               <span class="truncate">{{ u.username }}</span>
               <span class="text-base-content/60 text-xs">{{ formatBytes(u.total) }}</span>
             </div>
-            <div class="bg-base-300 mt-1 h-1 overflow-hidden rounded-full">
+            <div class="bg-line mt-1 h-1 overflow-hidden rounded-full">
               <div class="bg-primary h-full rounded-full" :style="{ width: `${(u.total / data!.top[0]!.total) * 100}%` }" />
             </div>
           </button>
@@ -131,28 +131,12 @@ const { data, pending, refresh } = useAsyncData(
   { watch: [range] },
 )
 const { data: nodes, refresh: refreshNodes } = useAsyncData('dash-nodes', () => useApi<PanelNode[]>('/nodes'))
-const { data: inbounds } = useAsyncData('dash-inbounds', () => useApi<Inbound[]>('/inbounds'))
-const { data: squads } = useAsyncData('dash-squads', () => useApi<Squad[]>('/squads'))
-const shown = useDelayedPending(pending)
+const { data: inbounds, refresh: refreshInbounds } = useAsyncData('dash-inbounds', () => useApi<Inbound[]>('/inbounds'))
+const { data: squads, refresh: refreshSquads } = useAsyncData('dash-squads', () => useApi<Squad[]>('/squads'))
+const shown = useDelayedPending(computed(() => pending.value && !data.value))
 
-useIntervalFn(() => {
-  refresh()
-  refreshNodes()
-}, 15000)
-
-const series = computed(() => (data.value?.traffic.series ?? []).map(p => ({ hour: p.hour, Download: p.down, Upload: p.up })))
-const categories = { Download: { name: 'Download', color: 'var(--color-primary)' }, Upload: { name: 'Upload', color: 'var(--color-secondary)' } }
-
-function xFormatter(_tick: number, i?: number) {
-  const p = i !== undefined ? series.value[i] : undefined
-  if (!p) return ''
-  const d = new Date(p.hour)
-  return range.value === '24h' ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
-
-function titleFormatter(d: { hour: string }) {
-  return formatDateTime(d.hour)
-}
+useLive(['nodes', 'usage', 'data'], () => Promise.all([refresh(), refreshNodes()]))
+useLive(['data'], () => Promise.all([refreshInbounds(), refreshSquads()]))
 
 const statusColors: Record<string, string> = {
   active: 'var(--color-success)',

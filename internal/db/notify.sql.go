@@ -11,7 +11,7 @@ import (
 )
 
 const getUserByTelegram = `-- name: GetUserByTelegram :one
-SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at FROM users WHERE telegram_id = $1 ORDER BY id LIMIT 1
+SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub FROM users WHERE telegram_id = $1 ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetUserByTelegram(ctx context.Context, telegramID *int64) (User, error) {
@@ -44,12 +44,13 @@ func (q *Queries) GetUserByTelegram(ctx context.Context, telegramID *int64) (Use
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
 
 const listNotifyCandidates = `-- name: ListNotifyCandidates :many
-SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at FROM users
+SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub FROM users
 WHERE status IN ('active', 'on_hold')
   AND ((expire_at IS NOT NULL AND expire_at < now() + interval '15 days')
        OR (traffic_limit > 0 AND traffic_used * 2 >= traffic_limit))
@@ -91,6 +92,7 @@ func (q *Queries) ListNotifyCandidates(ctx context.Context) ([]User, error) {
 			&i.SubLastAt,
 			&i.SubLastUa,
 			&i.CreatedAt,
+			&i.Sub,
 		); err != nil {
 			return nil, err
 		}

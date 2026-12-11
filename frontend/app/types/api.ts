@@ -313,11 +313,30 @@ export interface RoutingSettings {
   direct_domains: string[]
 }
 
-export interface SubSettings {
+// a type, so a form can take it as a record
+export type SubOverrides = {
   title: string
+  announce: string
   support_url: string
   web_page_url: string
-  announce: string
+  headers: Record<string, string> | null
+  params: Record<string, string> | null
+}
+
+export interface ClientRouting {
+  enabled: boolean
+  default_direct: boolean
+  direct_domains: string[] | null
+  direct_ips: string[] | null
+  proxy_domains: string[] | null
+  proxy_ips: string[] | null
+  block_domains: string[] | null
+  block_ips: string[] | null
+}
+
+export interface SubSettings extends SubOverrides {
+  client_routing: ClientRouting
+  allow_no_hwid: boolean
   update_hours: number
   default_format: string
   notice_profiles: boolean
@@ -326,8 +345,16 @@ export interface SubSettings {
   logo_url: string
   accent: string
   footer: string
-  // apps whose user agent contains one of these are given Turnable links
-  turnable_agents: string[]
+  page_theme: string
+  page_intro: string
+  page_links: PageLink[]
+  page_apps: string[]
+  page_hide_connections: boolean
+}
+
+export interface PageLink {
+  label: string
+  url: string
 }
 
 export interface PresetParam {
@@ -366,6 +393,7 @@ export type Schema = Record<string, SchemaField[]>
 
 export interface Squad {
   id: number
+  sub: SubOverrides
   name: string
   note: string
   inbound_ids: number[]
@@ -388,6 +416,7 @@ export interface Plan {
 export type UserStatus = 'active' | 'disabled' | 'limited' | 'expired' | 'on_hold'
 
 export interface PanelUser {
+  sub: SubOverrides
   id: number
   username: string
   uuid: string
@@ -527,6 +556,13 @@ export interface AuditEntry {
   created_at: string
 }
 
+export interface SubSchema {
+  params: SchemaField[]
+  placeholders: string[]
+  apps: PortalApp[]
+  themes: string[]
+}
+
 export interface PortalApp {
   id: string
   name: string
@@ -545,6 +581,7 @@ export interface Portal {
     expire_at: string | null
     reset_strategy: string
     last_reset: string
+    next_reset: string | null
     on_hold_days: number
     device_limit: number
   }
@@ -557,7 +594,7 @@ export interface Portal {
   announce: string
   telegram_bot: string
   token: string
-  brand: { logo_url: string, accent: string, footer: string }
+  brand: Pick<SubSettings, 'logo_url' | 'accent' | 'footer' | 'page_theme' | 'page_intro' | 'page_links' | 'page_apps' | 'page_hide_connections'>
 }
 
 export interface CommandResult {
@@ -646,4 +683,23 @@ export interface TurnableRoute {
   inbound_id?: number
   url?: string
   local_port?: number
+}
+
+export interface NetworkSettings {
+  base_url: string
+  sub_url: string
+  trusted_proxies: string[]
+  trust_ip: boolean
+  ip_headers: string[]
+  trust_prefix: boolean
+  prefix_headers: string[]
+  trust_host: boolean
+  host_headers: string[]
+  proto_headers: string[]
+}
+
+export interface NetworkView extends NetworkSettings {
+  defaults: NetworkSettings
+  request: { peer: string, peer_trusted: boolean, client_ip: string, ip_header: string, prefix: string }
+  public_url: string
 }

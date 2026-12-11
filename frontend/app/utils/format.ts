@@ -123,3 +123,13 @@ export function downloadText(name: string, text: string) {
   a.click()
   URL.revokeObjectURL(a.href)
 }
+
+// picks black or white text for a hex background
+export function contrastOf(hex: string): string {
+  const short = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(hex)
+  const m = /^#?([0-9a-f]{6})$/i.exec(short ? short.slice(1).map(c => c + c).join('') : hex)
+  if (!m) return '#000'
+  const n = parseInt(m[1]!, 16)
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum > 0.6 ? '#10151f' : '#ffffff'
+}

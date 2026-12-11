@@ -5,6 +5,7 @@ export const useAuthStore = defineStore('auth', () => {
   const ready = ref(false)
   const authed = computed(() => me.value !== null)
   const isOwner = computed(() => me.value?.role === 'owner')
+  const isAdmin = computed(() => me.value?.role === 'owner' || me.value?.role === 'admin')
   const isReseller = computed(() => me.value?.role === 'reseller')
   const isNodeAdmin = computed(() => me.value?.role === 'node_admin')
   // pages the role may open, null for all of them
@@ -39,5 +40,5 @@ export const useAuthStore = defineStore('auth', () => {
     await navigateTo('/login')
   }
 
-  return { me, ready, authed, isOwner, isReseller, isNodeAdmin, canVisit, home, fetchMe, login, logout }
+  return { me, ready, authed, isOwner, isAdmin, isReseller, isNodeAdmin, canVisit, home, fetchMe, login, logout }
 })

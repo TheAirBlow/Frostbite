@@ -334,7 +334,7 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "inbound.update", in.Tag, nil)
+	s.auditChange(r, "inbound.update", in.Tag, cur, in)
 	ok(w, in)
 }
 
@@ -455,6 +455,11 @@ func (s *Server) updateHost(w http.ResponseWriter, r *http.Request) {
 		badInput(w, err)
 		return
 	}
+	cur, err := s.Queries.GetHost(r.Context(), id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
 	h, err := s.Queries.UpdateHost(r.Context(), db.UpdateHostParams{
 		ID: id, Remark: req.Remark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host, Path: req.Path,
 		Alpn: orEmpty(req.ALPN), Fingerprint: req.Fingerprint, Insecure: req.Insecure, Mux: req.Mux, Fragment: req.Fragment,
@@ -465,7 +470,7 @@ func (s *Server) updateHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "host.update", h.Remark, nil)
+	s.auditChange(r, "host.update", h.Remark, cur, h)
 	ok(w, h)
 }
 

@@ -187,9 +187,10 @@ type Setting struct {
 }
 
 type Squad struct {
-	ID   int64  `db:"id" json:"id"`
-	Name string `db:"name" json:"name"`
-	Note string `db:"note" json:"note"`
+	ID   int64             `db:"id" json:"id"`
+	Name string            `db:"name" json:"name"`
+	Note string            `db:"note" json:"note"`
+	Sub  spec.SubOverrides `db:"sub" json:"sub"`
 }
 
 type SquadInbound struct {
@@ -223,32 +224,33 @@ type TrafficHourly struct {
 }
 
 type User struct {
-	ID              int64      `db:"id" json:"id"`
-	Username        string     `db:"username" json:"username"`
-	Uuid            string     `db:"uuid" json:"uuid"`
-	Password        string     `db:"password" json:"password"`
-	SubToken        string     `db:"sub_token" json:"sub_token"`
-	Status          string     `db:"status" json:"status"`
-	TrafficLimit    int64      `db:"traffic_limit" json:"traffic_limit"`
-	TrafficUsed     int64      `db:"traffic_used" json:"traffic_used"`
-	TrafficLifetime int64      `db:"traffic_lifetime" json:"traffic_lifetime"`
-	ResetStrategy   string     `db:"reset_strategy" json:"reset_strategy"`
-	LastReset       time.Time  `db:"last_reset" json:"last_reset"`
-	ExpireAt        *time.Time `db:"expire_at" json:"expire_at"`
-	OnHoldDays      int32      `db:"on_hold_days" json:"on_hold_days"`
-	DeviceLimit     int32      `db:"device_limit" json:"device_limit"`
-	IpLimit         int32      `db:"ip_limit" json:"ip_limit"`
-	Tags            []string   `db:"tags" json:"tags"`
-	Note            string     `db:"note" json:"note"`
-	Email           string     `db:"email" json:"email"`
-	TelegramID      *int64     `db:"telegram_id" json:"telegram_id"`
-	PlanID          *int64     `db:"plan_id" json:"plan_id"`
-	OwnerID         *int64     `db:"owner_id" json:"owner_id"`
-	OnlineAt        *time.Time `db:"online_at" json:"online_at"`
-	BlockedUntil    *time.Time `db:"blocked_until" json:"blocked_until"`
-	SubLastAt       *time.Time `db:"sub_last_at" json:"sub_last_at"`
-	SubLastUa       string     `db:"sub_last_ua" json:"sub_last_ua"`
-	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
+	ID              int64             `db:"id" json:"id"`
+	Username        string            `db:"username" json:"username"`
+	Uuid            string            `db:"uuid" json:"uuid"`
+	Password        string            `db:"password" json:"password"`
+	SubToken        string            `db:"sub_token" json:"sub_token"`
+	Status          string            `db:"status" json:"status"`
+	TrafficLimit    int64             `db:"traffic_limit" json:"traffic_limit"`
+	TrafficUsed     int64             `db:"traffic_used" json:"traffic_used"`
+	TrafficLifetime int64             `db:"traffic_lifetime" json:"traffic_lifetime"`
+	ResetStrategy   string            `db:"reset_strategy" json:"reset_strategy"`
+	LastReset       time.Time         `db:"last_reset" json:"last_reset"`
+	ExpireAt        *time.Time        `db:"expire_at" json:"expire_at"`
+	OnHoldDays      int32             `db:"on_hold_days" json:"on_hold_days"`
+	DeviceLimit     int32             `db:"device_limit" json:"device_limit"`
+	IpLimit         int32             `db:"ip_limit" json:"ip_limit"`
+	Tags            []string          `db:"tags" json:"tags"`
+	Note            string            `db:"note" json:"note"`
+	Email           string            `db:"email" json:"email"`
+	TelegramID      *int64            `db:"telegram_id" json:"telegram_id"`
+	PlanID          *int64            `db:"plan_id" json:"plan_id"`
+	OwnerID         *int64            `db:"owner_id" json:"owner_id"`
+	OnlineAt        *time.Time        `db:"online_at" json:"online_at"`
+	BlockedUntil    *time.Time        `db:"blocked_until" json:"blocked_until"`
+	SubLastAt       *time.Time        `db:"sub_last_at" json:"sub_last_at"`
+	SubLastUa       string            `db:"sub_last_ua" json:"sub_last_ua"`
+	CreatedAt       time.Time         `db:"created_at" json:"created_at"`
+	Sub             spec.SubOverrides `db:"sub" json:"sub"`
 }
 
 type UserDevice struct {

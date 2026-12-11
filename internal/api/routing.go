@@ -167,7 +167,7 @@ func (s *Server) updateOutbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "outbound.update", o.Tag, nil)
+	s.auditChange(r, "outbound.update", o.Tag, cur, o)
 	ok(w, o)
 }
 
@@ -297,6 +297,11 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 		badInput(w, err)
 		return
 	}
+	cur, err := s.Queries.GetRule(r.Context(), id)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
 	rule, err := s.Queries.UpdateRule(r.Context(), db.UpdateRuleParams{
 		ID: id, DaemonID: req.DaemonID, Name: req.Name, Match: req.Match, Outbound: req.Outbound, Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort,
 	})
@@ -305,7 +310,7 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.MarkDirty()
-	s.audit(r, "rule.update", rule.Name, nil)
+	s.auditChange(r, "rule.update", rule.Name, cur, rule)
 	ok(w, rule)
 }
 

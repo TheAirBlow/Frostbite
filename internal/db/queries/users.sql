@@ -175,3 +175,10 @@ FROM users WHERE owner_id = $1;
 
 -- name: SetUserUsed :exec
 UPDATE users SET traffic_used = $2, traffic_lifetime = GREATEST(traffic_lifetime, $2) WHERE id = $1;
+
+-- name: SetUserSub :execrows
+UPDATE users SET sub = $2 WHERE id = $1;
+
+-- name: UserTrafficSince :one
+SELECT coalesce(sum(up), 0)::bigint AS up, coalesce(sum(down), 0)::bigint AS down FROM traffic_hourly
+WHERE user_id = $1 AND hour >= date_trunc('hour', sqlc.arg(since)::timestamptz);

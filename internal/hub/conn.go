@@ -91,6 +91,7 @@ func (h *Hub) serve(d db.Daemon, ws *websocket.Conn) {
 	h.mu.Unlock()
 	slog.Info("hub: daemon connected", "daemon", d.ID, "kind", d.Kind, "core", c.hello.CoreVer)
 	metrics.LinkConnections.WithLabelValues(d.Kind).Inc()
+	h.Events.Publish(TopicNodes)
 
 	if err := h.Rebuild(ctx, d.ID); err != nil {
 		slog.Error("hub: initial push failed", "daemon", d.ID, "err", err)
@@ -111,6 +112,7 @@ func (h *Hub) serve(d db.Daemon, ws *websocket.Conn) {
 		h.dropOnline(d.ID)
 	}
 	h.mu.Unlock()
+	h.Events.Publish(TopicNodes)
 	ws.CloseNow()
 }
 
@@ -226,6 +228,7 @@ func (h *Hub) handle(ctx context.Context, c *conn, m link.Message) {
 			result = "rejected"
 		}
 		metrics.SpecAcks.WithLabelValues(c.daemon.Kind, result).Inc()
+		h.Events.Publish(TopicNodes)
 		if a.Error != "" {
 			slog.Warn("hub: daemon rejected spec", "daemon", c.daemon.ID, "rev", a.Revision, "err", a.Error)
 		}
@@ -243,6 +246,7 @@ func (h *Hub) handle(ctx context.Context, c *conn, m link.Message) {
 			h.metrics[c.daemon.ID] = sample{Metrics: mt, At: time.Now()}
 			h.mu.Unlock()
 			_ = h.q.TouchDaemon(ctx, c.daemon.ID)
+			h.Events.Publish(TopicNodes)
 		}
 	case link.TypeCerts:
 		var list []link.CertStatus
@@ -250,6 +254,7 @@ func (h *Hub) handle(ctx context.Context, c *conn, m link.Message) {
 			h.mu.Lock()
 			h.certs[c.daemon.ID] = list
 			h.mu.Unlock()
+			h.Events.Publish(TopicNodes)
 		}
 	case link.TypeResult:
 		var r link.Result

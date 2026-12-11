@@ -18,7 +18,7 @@
     <Section :title="$t('Webhooks')">
       <template #actions><button type="button" class="btn btn-sm btn-soft btn-primary" @click="form.webhooks.push({ url: '', secret: '', events: [], enabled: true })"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add') }}</button></template>
       <div class="flex flex-col gap-3">
-        <div v-for="(h, i) in form.webhooks" :key="i" class="bg-base-100 border-base-300 rounded-xl border p-3">
+        <div v-for="(h, i) in form.webhooks" :key="i" class="bg-base-100 border-line rounded-xl border p-3">
           <div class="flex items-center gap-2">
             <FormField class="flex-1" label="Address" :name="`webhooks.${i}.url`" required>
               <input v-model="h.url" class="input w-full font-mono" :placeholder="$t('https://example.com/hook')" autocomplete="off">

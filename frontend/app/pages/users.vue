@@ -42,7 +42,7 @@
     </div>
 
     <div class="surface overflow-hidden">
-      <div class="text-base-content/50 border-base-300 hidden items-center gap-3 border-b px-4 py-2.5 text-xs font-medium tracking-wide uppercase lg:grid lg:grid-cols-[auto_minmax(0,2fr)_6rem_minmax(0,1.4fr)_9rem_7rem_auto]">
+      <div class="text-base-content/50 border-line hidden items-center gap-3 border-b px-4 py-2.5 text-xs font-medium tracking-wide uppercase lg:grid lg:grid-cols-[auto_minmax(0,2fr)_6rem_minmax(0,1.4fr)_9rem_7rem_auto]">
         <input type="checkbox" class="checkbox checkbox-xs" :checked="allSelected" @change="toggleAll">
         <span>{{ t('users.colUser') }}</span><span>{{ t('users.colStatus') }}</span><span>{{ t('users.colUsage') }}</span><span>{{ t('users.colExpires') }}</span><span>{{ t('users.colSeen') }}</span><span class="w-20" />
       </div>
@@ -52,7 +52,7 @@
         <div
           v-for="u in page.items"
           :key="u.id"
-          class="border-base-300 hover:bg-base-300/30 grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b px-4 py-3 last:border-b-0 lg:grid-cols-[auto_minmax(0,2fr)_6rem_minmax(0,1.4fr)_9rem_7rem_auto]"
+          class="border-line hover:bg-base-content/5 grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b px-4 py-3 last:border-b-0 lg:grid-cols-[auto_minmax(0,2fr)_6rem_minmax(0,1.4fr)_9rem_7rem_auto]"
           :class="{ 'bg-primary/5': selected.has(u.id) }"
           @click="side.open('user', u.id)"
         >
@@ -104,7 +104,7 @@
     <AppModal v-if="qr" :title="qr.username" subtitle="Scan with any client" max-width="max-w-sm" @close="qr = null">
       <div class="flex flex-col items-center gap-3">
         <QrCode :value="qr.sub_url" :size="240" />
-        <div class="bg-base-100 border-base-300 flex w-full items-center gap-1 rounded-lg border py-1 ps-3 pe-1">
+        <div class="bg-base-100 border-line flex w-full items-center gap-1 rounded-lg border py-1 ps-3 pe-1">
           <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ qr.sub_url }}</span>
           <CopyButton :value="qr.sub_url" label="Copy subscription link" />
         </div>
@@ -154,14 +154,10 @@ const { data: page, pending, refresh } = useAsyncData(
   { watch: [debounced, status, squad, tag, sort, offset] },
 )
 const { data: squads } = useAsyncData('squads', () => useApi<Squad[]>('/squads'))
-const { data: quota } = useAsyncData('quota', () => useApi<Quota>('/quota'), { server: false })
+const { data: quota, refresh: refreshQuota } = useAsyncData('quota', () => useApi<Quota>('/quota'), { server: false })
 const shown = useDelayedPending(computed(() => pending.value && !page.value))
 
-// the list is also live: online dots and usage move without a reload
-usePolling(async () => {
-  if (!document.hidden) await refresh()
-  return null
-}, 20000)
+useLive(['usage', 'data'], () => Promise.all([refresh(), refreshQuota()]))
 
 const statusChips = [
   { value: '', label: 'All' },

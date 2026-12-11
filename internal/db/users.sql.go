@@ -8,6 +8,8 @@ package db
 import (
 	"context"
 	"time"
+
+	"frostbite/internal/spec"
 )
 
 const activateOnHold = `-- name: ActivateOnHold :many
@@ -75,7 +77,7 @@ func (q *Queries) AddUserSquads(ctx context.Context, arg AddUserSquadsParams) er
 
 const addUserUsage = `-- name: AddUserUsage :one
 UPDATE users SET traffic_used = traffic_used + $2, traffic_lifetime = traffic_lifetime + $2, online_at = now()
-WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at
+WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub
 `
 
 type AddUserUsageParams struct {
@@ -113,6 +115,7 @@ func (q *Queries) AddUserUsage(ctx context.Context, arg AddUserUsageParams) (Use
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
@@ -248,7 +251,7 @@ func (q *Queries) CountUsersByStatus(ctx context.Context) ([]CountUsersByStatusR
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, uuid, password, sub_token, status, traffic_limit, reset_strategy, expire_at, on_hold_days,
     device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub
 `
 
 type CreateUserParams struct {
@@ -319,6 +322,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
@@ -419,7 +423,7 @@ func (q *Queries) GetDevice(ctx context.Context, arg GetDeviceParams) (UserDevic
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at FROM users WHERE id = $1
+SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -452,12 +456,13 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
 
 const getUserBySubToken = `-- name: GetUserBySubToken :one
-SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at FROM users WHERE sub_token = $1
+SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub FROM users WHERE sub_token = $1
 `
 
 func (q *Queries) GetUserBySubToken(ctx context.Context, subToken string) (User, error) {
@@ -490,12 +495,13 @@ func (q *Queries) GetUserBySubToken(ctx context.Context, subToken string) (User,
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at FROM users WHERE username = $1
+SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub FROM users WHERE username = $1
 `
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
@@ -528,6 +534,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
@@ -592,7 +599,7 @@ func (q *Queries) ListDevices(ctx context.Context, userID int64) ([]UserDevice, 
 }
 
 const listServingUsers = `-- name: ListServingUsers :many
-SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at FROM users WHERE status IN ('active', 'on_hold') AND (blocked_until IS NULL OR blocked_until <= now())
+SELECT id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub FROM users WHERE status IN ('active', 'on_hold') AND (blocked_until IS NULL OR blocked_until <= now())
 `
 
 func (q *Queries) ListServingUsers(ctx context.Context) ([]User, error) {
@@ -631,6 +638,7 @@ func (q *Queries) ListServingUsers(ctx context.Context) ([]User, error) {
 			&i.SubLastAt,
 			&i.SubLastUa,
 			&i.CreatedAt,
+			&i.Sub,
 		); err != nil {
 			return nil, err
 		}
@@ -715,7 +723,7 @@ func (q *Queries) ListUserSquadsByUsers(ctx context.Context, ids []int64) ([]Use
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT users.id, users.username, users.uuid, users.password, users.sub_token, users.status, users.traffic_limit, users.traffic_used, users.traffic_lifetime, users.reset_strategy, users.last_reset, users.expire_at, users.on_hold_days, users.device_limit, users.ip_limit, users.tags, users.note, users.email, users.telegram_id, users.plan_id, users.owner_id, users.online_at, users.blocked_until, users.sub_last_at, users.sub_last_ua, users.created_at, count(*) OVER() AS total FROM users
+SELECT users.id, users.username, users.uuid, users.password, users.sub_token, users.status, users.traffic_limit, users.traffic_used, users.traffic_lifetime, users.reset_strategy, users.last_reset, users.expire_at, users.on_hold_days, users.device_limit, users.ip_limit, users.tags, users.note, users.email, users.telegram_id, users.plan_id, users.owner_id, users.online_at, users.blocked_until, users.sub_last_at, users.sub_last_ua, users.created_at, users.sub, count(*) OVER() AS total FROM users
 WHERE ($1::text IS NULL OR status = $1)
   AND ($2::text IS NULL OR username ILIKE '%' || $2 || '%'
        OR note ILIKE '%' || $2 || '%' OR email ILIKE '%' || $2 || '%')
@@ -748,33 +756,34 @@ type ListUsersParams struct {
 }
 
 type ListUsersRow struct {
-	ID              int64      `db:"id" json:"id"`
-	Username        string     `db:"username" json:"username"`
-	Uuid            string     `db:"uuid" json:"uuid"`
-	Password        string     `db:"password" json:"password"`
-	SubToken        string     `db:"sub_token" json:"sub_token"`
-	Status          string     `db:"status" json:"status"`
-	TrafficLimit    int64      `db:"traffic_limit" json:"traffic_limit"`
-	TrafficUsed     int64      `db:"traffic_used" json:"traffic_used"`
-	TrafficLifetime int64      `db:"traffic_lifetime" json:"traffic_lifetime"`
-	ResetStrategy   string     `db:"reset_strategy" json:"reset_strategy"`
-	LastReset       time.Time  `db:"last_reset" json:"last_reset"`
-	ExpireAt        *time.Time `db:"expire_at" json:"expire_at"`
-	OnHoldDays      int32      `db:"on_hold_days" json:"on_hold_days"`
-	DeviceLimit     int32      `db:"device_limit" json:"device_limit"`
-	IpLimit         int32      `db:"ip_limit" json:"ip_limit"`
-	Tags            []string   `db:"tags" json:"tags"`
-	Note            string     `db:"note" json:"note"`
-	Email           string     `db:"email" json:"email"`
-	TelegramID      *int64     `db:"telegram_id" json:"telegram_id"`
-	PlanID          *int64     `db:"plan_id" json:"plan_id"`
-	OwnerID         *int64     `db:"owner_id" json:"owner_id"`
-	OnlineAt        *time.Time `db:"online_at" json:"online_at"`
-	BlockedUntil    *time.Time `db:"blocked_until" json:"blocked_until"`
-	SubLastAt       *time.Time `db:"sub_last_at" json:"sub_last_at"`
-	SubLastUa       string     `db:"sub_last_ua" json:"sub_last_ua"`
-	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
-	Total           int64      `db:"total" json:"total"`
+	ID              int64             `db:"id" json:"id"`
+	Username        string            `db:"username" json:"username"`
+	Uuid            string            `db:"uuid" json:"uuid"`
+	Password        string            `db:"password" json:"password"`
+	SubToken        string            `db:"sub_token" json:"sub_token"`
+	Status          string            `db:"status" json:"status"`
+	TrafficLimit    int64             `db:"traffic_limit" json:"traffic_limit"`
+	TrafficUsed     int64             `db:"traffic_used" json:"traffic_used"`
+	TrafficLifetime int64             `db:"traffic_lifetime" json:"traffic_lifetime"`
+	ResetStrategy   string            `db:"reset_strategy" json:"reset_strategy"`
+	LastReset       time.Time         `db:"last_reset" json:"last_reset"`
+	ExpireAt        *time.Time        `db:"expire_at" json:"expire_at"`
+	OnHoldDays      int32             `db:"on_hold_days" json:"on_hold_days"`
+	DeviceLimit     int32             `db:"device_limit" json:"device_limit"`
+	IpLimit         int32             `db:"ip_limit" json:"ip_limit"`
+	Tags            []string          `db:"tags" json:"tags"`
+	Note            string            `db:"note" json:"note"`
+	Email           string            `db:"email" json:"email"`
+	TelegramID      *int64            `db:"telegram_id" json:"telegram_id"`
+	PlanID          *int64            `db:"plan_id" json:"plan_id"`
+	OwnerID         *int64            `db:"owner_id" json:"owner_id"`
+	OnlineAt        *time.Time        `db:"online_at" json:"online_at"`
+	BlockedUntil    *time.Time        `db:"blocked_until" json:"blocked_until"`
+	SubLastAt       *time.Time        `db:"sub_last_at" json:"sub_last_at"`
+	SubLastUa       string            `db:"sub_last_ua" json:"sub_last_ua"`
+	CreatedAt       time.Time         `db:"created_at" json:"created_at"`
+	Sub             spec.SubOverrides `db:"sub" json:"sub"`
+	Total           int64             `db:"total" json:"total"`
 }
 
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
@@ -823,6 +832,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.SubLastAt,
 			&i.SubLastUa,
 			&i.CreatedAt,
+			&i.Sub,
 			&i.Total,
 		); err != nil {
 			return nil, err
@@ -912,7 +922,7 @@ func (q *Queries) ResetUsersTraffic(ctx context.Context, ids []int64) error {
 }
 
 const rotateUserSecrets = `-- name: RotateUserSecrets :one
-UPDATE users SET uuid = $2, password = $3 WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at
+UPDATE users SET uuid = $2, password = $3 WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub
 `
 
 type RotateUserSecretsParams struct {
@@ -951,12 +961,13 @@ func (q *Queries) RotateUserSecrets(ctx context.Context, arg RotateUserSecretsPa
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
 
 const rotateUserSubToken = `-- name: RotateUserSubToken :one
-UPDATE users SET sub_token = $2 WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at
+UPDATE users SET sub_token = $2 WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub
 `
 
 type RotateUserSubTokenParams struct {
@@ -994,8 +1005,26 @@ func (q *Queries) RotateUserSubToken(ctx context.Context, arg RotateUserSubToken
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
+}
+
+const setUserSub = `-- name: SetUserSub :execrows
+UPDATE users SET sub = $2 WHERE id = $1
+`
+
+type SetUserSubParams struct {
+	ID  int64             `db:"id" json:"id"`
+	Sub spec.SubOverrides `db:"sub" json:"sub"`
+}
+
+func (q *Queries) SetUserSub(ctx context.Context, arg SetUserSubParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserSub, arg.ID, arg.Sub)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setUserUsed = `-- name: SetUserUsed :exec
@@ -1171,7 +1200,7 @@ func (q *Queries) TrafficSeries(ctx context.Context, arg TrafficSeriesParams) ([
 const updateUser = `-- name: UpdateUser :one
 UPDATE users SET username = $2, status = $3, traffic_limit = $4, reset_strategy = $5, expire_at = $6, on_hold_days = $7,
     device_limit = $8, ip_limit = $9, tags = $10, note = $11, email = $12, telegram_id = $13, plan_id = $14
-WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at
+WHERE id = $1 RETURNING id, username, uuid, password, sub_token, status, traffic_limit, traffic_used, traffic_lifetime, reset_strategy, last_reset, expire_at, on_hold_days, device_limit, ip_limit, tags, note, email, telegram_id, plan_id, owner_id, online_at, blocked_until, sub_last_at, sub_last_ua, created_at, sub
 `
 
 type UpdateUserParams struct {
@@ -1236,6 +1265,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.SubLastAt,
 		&i.SubLastUa,
 		&i.CreatedAt,
+		&i.Sub,
 	)
 	return i, err
 }
@@ -1265,4 +1295,26 @@ func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) erro
 		arg.UserAgent,
 	)
 	return err
+}
+
+const userTrafficSince = `-- name: UserTrafficSince :one
+SELECT coalesce(sum(up), 0)::bigint AS up, coalesce(sum(down), 0)::bigint AS down FROM traffic_hourly
+WHERE user_id = $1 AND hour >= date_trunc('hour', $2::timestamptz)
+`
+
+type UserTrafficSinceParams struct {
+	UserID int64     `db:"user_id" json:"user_id"`
+	Since  time.Time `db:"since" json:"since"`
+}
+
+type UserTrafficSinceRow struct {
+	Up   int64 `db:"up" json:"up"`
+	Down int64 `db:"down" json:"down"`
+}
+
+func (q *Queries) UserTrafficSince(ctx context.Context, arg UserTrafficSinceParams) (UserTrafficSinceRow, error) {
+	row := q.db.QueryRow(ctx, userTrafficSince, arg.UserID, arg.Since)
+	var i UserTrafficSinceRow
+	err := row.Scan(&i.Up, &i.Down)
+	return i, err
 }

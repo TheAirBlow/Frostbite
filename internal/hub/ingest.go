@@ -76,6 +76,7 @@ func (h *Hub) ingest(ctx context.Context, d db.Daemon, s link.Stats) {
 	if changed {
 		h.MarkDirty()
 	}
+	h.Events.Publish(TopicUsage)
 }
 
 // nodeOf finds the node a daemon belongs to.

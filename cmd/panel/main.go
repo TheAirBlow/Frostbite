@@ -84,14 +84,12 @@ func run() error {
 	go h.Run(ctx)
 
 	notifier := notify.New(queries, func(id int64) bool { return h.Status(id).Online }, h.MarkDirty)
-	notifier.SetBaseURL(cfg.Server.PublicURL)
 	h.OnBlock = func(userID int64, ips int) {
 		if u, err := queries.GetUser(ctx, userID); err == nil {
 			notifier.Emit(notify.Event{Kind: notify.UserBlocked, User: notify.UserOf(u), Data: map[string]any{"ips": ips}})
 		}
 	}
 	go notifier.Run(ctx)
-	go notifier.RunBot(ctx)
 	go quota.Run(ctx, queries, quota.Hooks{
 		Dirty:   h.MarkDirty,
 		Expired: func(ids []int64) { notifier.StateChanged(ctx, notify.UserExpired, ids) },
@@ -99,6 +97,8 @@ func run() error {
 	}, cfg.Quota.Interval)
 
 	server := &api.Server{Queries: queries, Config: cfg, Hub: h, Pool: pool, Notify: notifier}
+	notifier.SetSubBase(func(ctx context.Context) string { return server.SubBase(ctx) })
+	go notifier.RunBot(ctx)
 	go backup.Run(ctx, pool, common.DataDir, server.LoadSchedule)
 
 	if cfg.Metrics.Enabled {
@@ -121,6 +121,7 @@ func run() error {
 		Handler:           metrics.HTTP(recoverer(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	srv.RegisterOnShutdown(h.Events.Close)
 	go func() {
 		slog.Info("web server is now running", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

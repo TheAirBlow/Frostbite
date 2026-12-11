@@ -16,7 +16,7 @@ func stlsProfile() spec.Upstream {
 }
 
 func TestShadowTLSSingbox(t *testing.T) {
-	out, err := Render(FormatSingbox, []spec.Upstream{stlsProfile()}, nil)
+	out, err := Render(FormatSingbox, []spec.Upstream{stlsProfile()}, nil, Routing{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestShadowTLSSingbox(t *testing.T) {
 }
 
 func TestShadowTLSClash(t *testing.T) {
-	out, err := Render(FormatClash, []spec.Upstream{stlsProfile()}, nil)
+	out, err := Render(FormatClash, []spec.Upstream{stlsProfile()}, nil, Routing{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -36,12 +36,12 @@
       <div class="flex flex-col gap-3 sm:flex-row">
         <QrCode :value="user.sub_url" :size="150" class="shrink-0 self-center" />
         <div class="min-w-0 flex-1">
-          <div class="bg-base-100 border-base-300 flex items-center gap-1 rounded-lg border py-1 pr-1 pl-3">
+          <div class="bg-base-100 border-line flex items-center gap-1 rounded-lg border py-1 pr-1 pl-3">
             <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ user.sub_url }}</span>
             <CopyButton :value="user.sub_url" label="Copy subscription link" />
           </div>
           <div class="mt-2 flex flex-wrap gap-1.5">
-            <a :href="`/u/${user.sub_token}`" target="_blank" class="btn btn-sm"><Icon name="fa6-solid:arrow-up-right-from-square" size="11" /> {{ $t('Open user page') }}</a>
+            <a :href="user.sub_url" target="_blank" class="btn btn-sm"><Icon name="fa6-solid:arrow-up-right-from-square" size="11" /> {{ $t('Open user page') }}</a>
             <button class="btn btn-sm" @click="emit('tab', 'links')"><Icon name="fa6-solid:link" size="11" /> {{ $t('Connections') }}</button>
           </div>
           <p v-if="user.sub_last_at" class="text-base-content/50 mt-2 text-xs">Last fetched {{ formatRelative(user.sub_last_at) }} by <span class="font-mono">{{ user.sub_last_ua || 'unknown' }}</span></p>
@@ -50,17 +50,15 @@
     </Section>
 
     <Section :title="$t('Actions')">
-      <div class="flex flex-col gap-3">
-        <div class="flex flex-wrap gap-2">
-          <button class="btn btn-sm" :disabled="busy" @click="act('reset_traffic', {}, 'Traffic reset.')"><Icon name="fa6-solid:rotate-left" size="12" /> {{ $t('Reset traffic') }}</button>
-          <button v-if="user.status !== 'disabled'" class="btn btn-sm" :disabled="busy" @click="act('disable', {}, 'User disabled.')"><Icon name="fa6-solid:pause" size="12" /> {{ $t('Disable') }}</button>
-          <button v-else class="btn btn-sm btn-success" :disabled="busy" @click="act('enable', {}, 'User enabled.')"><Icon name="fa6-solid:play" size="12" /> {{ $t('Enable') }}</button>
-        </div>
-        <div class="border-base-300 flex flex-wrap gap-2 border-t pt-3">
-          <ConfirmButton class="btn btn-sm btn-outline btn-warning" confirm-label="New link, old one dies" @confirmed="rotate('sub')"><Icon name="fa6-solid:link-slash" size="12" /> {{ $t('New subscription link') }}</ConfirmButton>
-          <ConfirmButton class="btn btn-sm btn-outline btn-warning" confirm-label="Everyone reconnects" @confirmed="rotate('secrets')"><Icon name="fa6-solid:key" size="12" /> {{ $t('New credentials') }}</ConfirmButton>
-          <ConfirmButton class="btn btn-sm btn-ghost text-error ms-auto" confirm-label="Delete for good?" @confirmed="remove"><Icon name="fa6-solid:trash" size="12" /> {{ $t('Delete') }}</ConfirmButton>
-        </div>
+      <div class="grid gap-2 sm:grid-cols-2">
+        <button class="btn btn-sm" :disabled="busy" @click="act('reset_traffic', {}, 'Traffic reset.')"><Icon name="fa6-solid:rotate-left" size="12" /> {{ $t('Reset traffic') }}</button>
+        <button v-if="user.status !== 'disabled'" class="btn btn-sm" :disabled="busy" @click="act('disable', {}, 'User disabled.')"><Icon name="fa6-solid:pause" size="12" /> {{ $t('Disable') }}</button>
+        <button v-else class="btn btn-sm btn-success" :disabled="busy" @click="act('enable', {}, 'User enabled.')"><Icon name="fa6-solid:play" size="12" /> {{ $t('Enable') }}</button>
+        <ConfirmButton class="btn btn-sm btn-soft btn-warning" confirm-label="New link, old one dies" @confirmed="rotate('sub')"><Icon name="fa6-solid:link-slash" size="12" /> {{ $t('New subscription link') }}</ConfirmButton>
+        <ConfirmButton class="btn btn-sm btn-soft btn-warning" confirm-label="Everyone reconnects" @confirmed="rotate('secrets')"><Icon name="fa6-solid:key" size="12" /> {{ $t('New credentials') }}</ConfirmButton>
+      </div>
+      <div class="border-line mt-4 border-t pt-4">
+        <ConfirmButton class="btn btn-sm btn-soft btn-error w-full" confirm-label="Delete for good?" @confirmed="remove"><Icon name="fa6-solid:trash" size="12" /> {{ $t('Delete') }}</ConfirmButton>
       </div>
     </Section>
   </div>
@@ -76,7 +74,7 @@ const toast = useToast()
 const pct = computed(() => percent(props.user.traffic_used, props.user.traffic_limit))
 const ring = computed(() => ({
   background: props.user.traffic_limit
-    ? `conic-gradient(${pct.value >= 95 ? 'var(--color-error)' : pct.value >= 80 ? 'var(--color-warning)' : 'var(--color-primary)'} ${pct.value}%, var(--color-base-300) 0)`
+    ? `conic-gradient(${pct.value >= 95 ? 'var(--color-error)' : pct.value >= 80 ? 'var(--color-warning)' : 'var(--color-primary)'} ${pct.value}%, var(--color-line) 0)`
     : 'conic-gradient(color-mix(in oklab, var(--color-primary) 35%, transparent) 100%, transparent 0)',
 }))
 

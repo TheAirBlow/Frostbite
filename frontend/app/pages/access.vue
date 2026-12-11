@@ -62,6 +62,7 @@ const { data: squads, refresh: r1 } = useAsyncData('squads', () => useApi<Squad[
 const { data: plans, refresh: r2 } = useAsyncData('plans', () => useApi<Plan[]>('/plans'))
 const { data: inbounds } = useAsyncData('inbounds', () => useApi<Inbound[]>('/inbounds'))
 
+useLive(['data'], () => Promise.all([r1(), r2()]))
 watch(() => route.query.drawer, (d) => {
   if (!d) {
     r1()

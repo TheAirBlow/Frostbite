@@ -85,7 +85,7 @@ func TestFormatsRender(t *testing.T) {
 		Security: spec.Security{Type: spec.SecurityTLS, SNI: "h.example.com"},
 	}}
 	for _, f := range Formats {
-		body, err := Render(f, profiles, nil)
+		body, err := Render(f, profiles, nil, Routing{})
 		if err != nil || len(body) == 0 {
 			t.Fatalf("%s: %v", f, err)
 		}

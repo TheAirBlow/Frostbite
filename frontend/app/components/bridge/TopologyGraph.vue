@@ -23,7 +23,7 @@
         </div>
         <div v-for="d in n.daemons" :key="d.id" class="mb-1.5 last:mb-0">
           <p class="text-base-content/50 mb-1 flex items-center gap-1.5 text-[11px] tracking-wide uppercase"><Dot :tone="d.online ? 'success' : 'muted'" /> {{ d.name }}<template v-if="d.name.toLowerCase() !== (coreLabels[d.kind] ?? d.kind).toLowerCase()"> · {{ coreLabels[d.kind] ?? d.kind }}</template></p>
-          <div v-for="i in d.inbounds" :key="i.id" :data-inbound="i.id" class="bg-base-100 border-base-300 mb-1 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
+          <div v-for="i in d.inbounds" :key="i.id" :data-inbound="i.id" class="bg-base-100 border-line mb-1 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
             <Icon :name="i.relay ? 'fa6-solid:right-left' : 'fa6-solid:plug'" size="11" :class="i.relay ? 'text-secondary' : 'text-base-content/50'" />
             <span class="min-w-0 flex-1 truncate">{{ i.tag }}</span>
             <span class="text-base-content/50 font-mono">:{{ i.port }}</span>
@@ -35,7 +35,7 @@
 
       <div v-if="customs.length" data-custom class="surface relative z-0 border-dashed p-3">
         <p class="mb-2 flex items-center gap-2 font-medium"><Icon name="fa6-solid:cloud" size="14" class="text-accent" /> {{ $t('Outside') }}</p>
-        <div v-for="c in customs" :key="c" :data-custom-target="c" class="bg-base-100 border-base-300 mb-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs">{{ c }}</div>
+        <div v-for="c in customs" :key="c" :data-custom-target="c" class="bg-base-100 border-line mb-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs">{{ c }}</div>
       </div>
     </div>
   </div>
