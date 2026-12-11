@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"github.com/google/uuid"
 )
 
@@ -36,6 +37,26 @@ func WireGuard() (Pair, error) {
 	}
 	enc := base64.StdEncoding
 	return Pair{Private: enc.EncodeToString(priv.Bytes()), Public: enc.EncodeToString(priv.PublicKey().Bytes())}, nil
+}
+
+// VLESSEncryption returns the matching decryption (server) and encryption (client) strings of VLESS encryption.
+func VLESSEncryption() (decryption, encryption string, err error) {
+	pair, err := Reality()
+	if err != nil {
+		return "", "", err
+	}
+	return "mlkem768x25519plus.native.600s." + pair.Private, "mlkem768x25519plus.native.0rtt." + pair.Public, nil
+}
+
+// MLDSA65 returns the seed and verify key REALITY uses for post-quantum certificate signatures.
+func MLDSA65() (seed, verify string, err error) {
+	var raw [mldsa65.SeedSize]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", "", err
+	}
+	public, _ := mldsa65.NewKeyFromSeed(&raw)
+	enc := base64.RawURLEncoding
+	return enc.EncodeToString(raw[:]), enc.EncodeToString(public.Bytes()), nil
 }
 
 // RealityPublic derives the public key from a REALITY private key.

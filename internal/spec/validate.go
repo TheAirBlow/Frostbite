@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Validate makes sure a daemon spec is coherent before it is sent anywhere.
@@ -32,6 +33,12 @@ func (d *Daemon) Validate() error {
 		}
 		ports[key] = in.Tag
 		if err := in.validateSecurity(); err != nil {
+			return err
+		}
+		if err := in.validateProtocol(); err != nil {
+			return err
+		}
+		if err := in.validateXray(); err != nil {
 			return err
 		}
 		if err := in.validateGuard(); err != nil {
@@ -120,7 +127,11 @@ func (in Inbound) validateSecurity() error {
 		}
 	}
 	switch in.Protocol {
-	case ProtoHysteria2, ProtoTUIC, ProtoAnyTLS, ProtoNaive:
+	case ProtoAnyTLS:
+		if in.Security.Type != SecurityTLS && in.Security.Type != SecurityReality {
+			return Invalid("security.type", "anytls requires tls or reality")
+		}
+	case ProtoHysteria2, ProtoTUIC, ProtoNaive:
 		if in.Security.Type != SecurityTLS {
 			return Invalid("security.type", "%s requires tls", in.Protocol)
 		}
@@ -151,6 +162,65 @@ func (in Inbound) validateSecurity() error {
 		if _, err := WGServerAddress(in.Options.WGSubnet); err != nil {
 			return Invalid("options.wg_subnet", "%s", err)
 		}
+	}
+	return nil
+}
+
+// validateProtocol catches settings that would start a server no client can use.
+func (in Inbound) validateProtocol() error {
+	o := in.Options
+	if in.Protocol == ProtoShadowsocks && o.Method == "2022-blake3-chacha20-poly1305" {
+		return Invalid("options.method", "this cipher has no per user keys, pick an aes 2022 cipher")
+	}
+	if in.Protocol == ProtoHysteria2 && o.Obfs != "" && len(o.ObfsPass) < 4 {
+		return Invalid("options.obfs_pass", "obfuscation needs a password of 4 characters or more")
+	}
+	for field, v := range map[string]string{"hop_interval": o.HopInterval, "idle_session_check_interval": o.IdleCheck, "idle_session_timeout": o.IdleTimeout} {
+		if d, err := time.ParseDuration(v); v != "" && (err != nil || d <= 0) {
+			return Invalid("options."+field, "use a duration such as 30s")
+		}
+	}
+	return nil
+}
+
+// validateXray catches the Xray setting mistakes its own check would report less clearly.
+func (in Inbound) validateXray() error {
+	t, o := in.Transport, in.Options
+	if t.Type == TransportXHTTP || t.Type == TransportHTTPUpgrade {
+		for k := range t.Headers {
+			if strings.EqualFold(k, "Host") {
+				return Invalid("transport.headers", "set the Host header in its own field")
+			}
+		}
+	}
+	if x := t.XHTTP; t.Type == TransportXHTTP && x != nil {
+		if q := x.XMUX; q != nil && q.MaxConcurrency != "" && q.MaxConnections != "" {
+			return Invalid("transport.xhttp.xmux.max_connections", "set max concurrency or max connections, not both")
+		}
+		for field, v := range map[string]string{
+			"padding_bytes": x.PaddingBytes, "chunk_size": x.ChunkSize, "max_post_bytes": x.MaxPostBytes,
+			"min_post_interval": x.MinPostInterval, "stream_up_secs": x.StreamUpSecs,
+		} {
+			if v != "" && !rangeText.MatchString(v) {
+				return Invalid("transport.xhttp."+field, "use a number or a range like 100-1000")
+			}
+		}
+	}
+	// the default 1 MB POST never fits into request headers, and the connection just hangs
+	if x := t.XHTTP; t.Type == TransportXHTTP && x != nil && (x.DataPlacement == "header" || x.DataPlacement == "cookie") {
+		if x.MaxPostBytes == "" {
+			return Invalid("transport.xhttp.max_post_bytes", "uplink data in a %s needs a small POST, such as 4000", x.DataPlacement)
+		}
+		if t.Mode != "packet-up" {
+			return Invalid("transport.mode", "uplink data in a %s needs packet-up mode", x.DataPlacement)
+		}
+	}
+	encrypted := o.Decryption != "" && o.Decryption != "none"
+	if encrypted && (o.Encryption == "" || o.Encryption == "none") {
+		return Invalid("options.encryption", "clients need the matching encryption string")
+	}
+	if encrypted && len(o.Fallbacks) > 0 {
+		return Invalid("options.fallbacks", "fallbacks can't be used with VLESS decryption")
 	}
 	return nil
 }

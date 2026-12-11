@@ -203,7 +203,7 @@ func hostFor(hosts []db.Host) share.Host {
 func HostOf(h db.Host) share.Host {
 	out := share.Host{
 		Remark: h.Remark, Address: h.Address, SNI: h.Sni, Host: h.Host, Path: h.Path, ALPN: h.Alpn,
-		Fingerprint: h.Fingerprint, Insecure: h.Insecure, Mux: h.Mux, Fragment: h.Fragment,
+		Fingerprint: h.Fingerprint, Insecure: h.Insecure, Security: h.Security, Mux: h.Mux, Fragment: h.Fragment,
 	}
 	if h.Port != nil {
 		out.Port = int(*h.Port)

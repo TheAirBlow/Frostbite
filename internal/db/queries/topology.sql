@@ -26,12 +26,12 @@ SELECT * FROM hosts ORDER BY inbound_id, sort, id;
 SELECT * FROM hosts WHERE id = $1;
 
 -- name: CreateHost :one
-INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *;
+INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *;
 
 -- name: UpdateHost :one
 UPDATE hosts SET remark = $2, address = $3, port = $4, sni = $5, host = $6, path = $7, alpn = $8, fingerprint = $9,
-    insecure = $10, mux = $11, fragment = $12, enabled = $13, sort = $14
+    insecure = $10, mux = $11, fragment = $12, enabled = $13, sort = $14, security = $15
 WHERE id = $1 RETURNING *;
 
 -- name: DeleteHost :execrows

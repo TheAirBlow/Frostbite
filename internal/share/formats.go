@@ -268,12 +268,18 @@ func clashProxy(p spec.Upstream) map[string]any {
 			m["flow"] = p.Options.Flow
 		}
 		m["packet-encoding"] = "xudp"
+		if e := p.Options.Encryption; e != "" && e != "none" {
+			m["encryption"] = e
+		}
 	case spec.ProtoVMess:
 		m["type"], m["uuid"], m["alterId"], m["cipher"] = "vmess", p.UUID, 0, "auto"
 	case spec.ProtoTrojan:
 		m["type"], m["password"] = "trojan", p.Password
 	case spec.ProtoShadowsocks:
 		m["type"], m["cipher"], m["password"] = "ss", p.Options.Method, p.Password
+		if p.Options.UoT {
+			m["udp-over-tcp"] = true
+		}
 	case spec.ProtoHysteria2:
 		m["type"], m["password"] = "hysteria2", p.Password
 		if p.Options.Obfs != "" {
@@ -288,13 +294,16 @@ func clashProxy(p spec.Upstream) map[string]any {
 		if p.Options.DownMbps > 0 {
 			m["down"] = fmt.Sprintf("%d Mbps", p.Options.DownMbps)
 		}
+		if n := seconds(p.Options.HopInterval); n > 0 {
+			m["hop-interval"] = n
+		}
 	case spec.ProtoTUIC:
 		m["type"], m["uuid"], m["password"] = "tuic", p.UUID, p.Password
 		m["alpn"] = []string{"h3"}
 		if len(s.ALPN) > 0 {
 			m["alpn"] = s.ALPN
 		}
-		m["udp-relay-mode"] = "native"
+		m["udp-relay-mode"] = cmp.Or(p.Options.UDPRelay, "native")
 		if p.Options.CongestCtl != "" {
 			m["congestion-controller"] = p.Options.CongestCtl
 		}
@@ -306,6 +315,15 @@ func clashProxy(p spec.Upstream) map[string]any {
 		}
 	case spec.ProtoAnyTLS:
 		m["type"], m["password"] = "anytls", p.Password
+		if n := seconds(p.Options.IdleCheck); n > 0 {
+			m["idle-session-check-interval"] = n
+		}
+		if n := seconds(p.Options.IdleTimeout); n > 0 {
+			m["idle-session-timeout"] = n
+		}
+		if p.Options.MinIdle > 0 {
+			m["min-idle-session"] = p.Options.MinIdle
+		}
 	case spec.ProtoWireGuard:
 		m["type"], m["ip"], m["private-key"], m["public-key"] = "wireguard", p.Options.WGAddress, p.Password, p.Options.WGPublic
 		if p.Options.WGMTU > 0 {
@@ -333,6 +351,10 @@ func clashProxy(p spec.Upstream) map[string]any {
 		if len(s.ALPN) > 0 && p.Protocol != spec.ProtoTUIC {
 			m["alpn"] = s.ALPN
 		}
+		// mihomo calls the certificate pin its fingerprint, and takes one
+		if pin, _, _ := strings.Cut(s.PinnedCert, ","); pin != "" {
+			m["fingerprint"] = pin
+		}
 		if s.ECHConfig != "" {
 			m["ech-opts"] = map[string]any{"enable": true, "config": s.ECHConfig}
 		}
@@ -352,11 +374,16 @@ func clashProxy(p spec.Upstream) map[string]any {
 		}
 		if len(r.ServerNames) > 0 {
 			m["servername"] = r.ServerNames[0]
+			if p.Protocol == spec.ProtoAnyTLS {
+				m["sni"] = r.ServerNames[0]
+			}
 		}
 		m["reality-opts"] = map[string]any{"public-key": r.PublicKey, "short-id": sid}
 	}
 
 	switch t.Type {
+	case spec.TransportKCP:
+		return nil
 	case spec.TransportWS:
 		m["network"] = "ws"
 		opts := map[string]any{"path": t.Path, "headers": clashHeaders(t)}
@@ -373,13 +400,60 @@ func clashProxy(p spec.Upstream) map[string]any {
 		m["ws-opts"] = map[string]any{"path": t.Path, "v2ray-http-upgrade": true, "headers": clashHeaders(t)}
 	case spec.TransportXHTTP:
 		m["network"] = "xhttp"
-		m["xhttp-opts"] = map[string]any{"path": t.Path, "host": t.Host, "mode": t.Mode, "headers": t.Headers}
+		m["xhttp-opts"] = clashXHTTP(t)
+	}
+
+	if host, path, ok := t.HTTPDisguise(); ok {
+		m["network"] = "http"
+		opts := map[string]any{"method": "GET", "path": strings.Split(cmp.Or(path, "/"), ",")}
+		if host != "" {
+			opts["headers"] = map[string]any{"Host": strings.Split(host, ",")}
+		}
+		m["http-opts"] = opts
 	}
 
 	if mux := p.Options.Mux; mux != nil && mux.Enabled && clashMuxable(p.Protocol) {
 		m["smux"] = map[string]any{"enabled": true, "protocol": cmp.Or(mux.Protocol, "h2mux"), "max-streams": mux.Concurrency, "padding": mux.Padding}
 	}
 	return core.Prune(m).(map[string]any)
+}
+
+// seconds reads a duration setting as whole seconds, 0 when unset.
+func seconds(v string) int {
+	d, _ := time.ParseDuration(v)
+	return int(d.Seconds())
+}
+
+// clashXHTTPKeys renames Xray's XHTTP and XMUX keys to mihomo's.
+var clashXHTTPKeys = map[string]string{
+	"noGRPCHeader": "no-grpc-header", "xPaddingBytes": "x-padding-bytes", "xPaddingObfsMode": "x-padding-obfs-mode", "xPaddingKey": "x-padding-key",
+	"xPaddingHeader": "x-padding-header", "xPaddingPlacement": "x-padding-placement", "xPaddingMethod": "x-padding-method",
+	"uplinkHTTPMethod": "uplink-http-method", "sessionPlacement": "session-placement", "sessionKey": "session-key",
+	"seqPlacement": "seq-placement", "seqKey": "seq-key", "uplinkDataPlacement": "uplink-data-placement", "uplinkDataKey": "uplink-data-key",
+	"uplinkChunkSize": "uplink-chunk-size", "scMaxEachPostBytes": "sc-max-each-post-bytes", "scMinPostsIntervalMs": "sc-min-posts-interval-ms",
+	"maxConcurrency": "max-concurrency", "maxConnections": "max-connections", "cMaxReuseTimes": "c-max-reuse-times",
+	"hMaxRequestTimes": "h-max-request-times", "hMaxReusableSecs": "h-max-reusable-secs", "hKeepAlivePeriod": "h-keep-alive-period",
+}
+
+// clashXHTTP renders mihomo's xhttp-opts. downloadSettings has another shape there and is left out.
+func clashXHTTP(t spec.Transport) map[string]any {
+	out := map[string]any{"path": t.Path, "host": t.Host, "mode": t.Mode, "headers": t.Headers}
+	for k, v := range xray.XHTTPExtra(t, false) {
+		if k == "xmux" {
+			reuse := map[string]any{}
+			if m, ok := v.(map[string]any); ok {
+				for xk, xv := range m {
+					if name := clashXHTTPKeys[xk]; name != "" {
+						reuse[name] = xv
+					}
+				}
+			}
+			out["reuse-settings"] = reuse
+		} else if name := clashXHTTPKeys[k]; name != "" {
+			out[name] = v
+		}
+	}
+	return out
 }
 
 // clashHeaders folds the host shortcut into the transport headers.

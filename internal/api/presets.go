@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"frostbite/internal/db"
 	"frostbite/internal/keys"
+	"frostbite/internal/share"
 	"frostbite/internal/spec"
 )
 
@@ -251,6 +253,30 @@ var presets = []preset{
 			req.Transport = spec.Transport{Type: spec.TransportXHTTP, Path: pathOrRandom(p), Mode: "auto"}
 			req.Security = tlsSecurity(p, "h2")
 			req.Sniffing = spec.Sniffing{Enabled: true}
+			return nil
+		},
+	},
+	{
+		ID: "vless-xhttp-proxy", Label: "VLESS + XHTTP behind Caddy", Group: "CDN friendly", Cores: []string{"xray"},
+		Description: "Listens on 127.0.0.1 without TLS. Your web server holds the certificate and passes one path through.",
+		Params: []presetParam{
+			{Key: "domain", Label: "Public domain", Hint: "The site your web server serves.", Kind: "string", Required: true},
+			pPort("10000"), pPath,
+		},
+		build: func(p presetValues, req *inboundRequest) error {
+			domain := p.str("domain", "")
+			if domain == "" {
+				return spec.Invalid("params.domain", "name the domain your web server serves")
+			}
+			req.Protocol, req.Port, req.Listen = spec.ProtoVLESS, int32(p.num("port", 10000)), "127.0.0.1"
+			req.Transport = spec.Transport{Type: spec.TransportXHTTP, Path: pathOrRandom(p), Mode: "auto"}
+			req.Security = spec.Security{Type: spec.SecurityNone}
+			req.Sniffing = spec.Sniffing{Enabled: true}
+			public := int32(443)
+			req.host = &db.CreateHostParams{
+				Remark: share.DefaultRemark, Address: domain, Port: &public, Security: spec.SecurityTLS,
+				Alpn: []string{"h2"}, Fingerprint: "chrome", Enabled: true,
+			}
 			return nil
 		},
 	},

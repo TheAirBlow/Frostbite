@@ -296,7 +296,7 @@ func (s *Server) syncBridges(ctx context.Context) error {
 		if h.Address != bridgeAddr || h.Port == nil || *h.Port != port {
 			_, err := s.Queries.UpdateHost(ctx, db.UpdateHostParams{
 				ID: h.ID, Remark: h.Remark, Address: bridgeAddr, Port: &port, Sni: h.Sni, Host: h.Host, Path: h.Path, Alpn: h.Alpn,
-				Fingerprint: h.Fingerprint, Insecure: h.Insecure, Mux: h.Mux, Fragment: h.Fragment, Enabled: h.Enabled, Sort: h.Sort,
+				Fingerprint: h.Fingerprint, Insecure: h.Insecure, Mux: h.Mux, Fragment: h.Fragment, Enabled: h.Enabled, Sort: h.Sort, Security: h.Security,
 			})
 			if err != nil {
 				return fmt.Errorf("relay host %d: %w", h.ID, err)

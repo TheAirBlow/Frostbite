@@ -45,7 +45,7 @@ func Inbound(in spec.Inbound) (map[string]any, error) {
 		m["type"], m["users"] = "tuic", users
 		m["congestion_control"] = in.Options.CongestCtl
 		m["zero_rtt_handshake"] = in.Options.ZeroRTT
-		m["heartbeat"] = in.Options.Heartbeat
+		setIf(m, "heartbeat", in.Options.Heartbeat)
 	case spec.ProtoNaive:
 		users := make([]any, 0, len(in.Users))
 		for _, u := range in.Users {
@@ -101,6 +101,9 @@ func Inbound(in spec.Inbound) (map[string]any, error) {
 	if in.Protocol == spec.ProtoHysteria2 {
 		o := in.Options
 		m["up_mbps"], m["down_mbps"] = o.UpMbps, o.DownMbps
+		if o.IgnoreBW {
+			m["ignore_client_bandwidth"] = true
+		}
 		if o.Obfs != "" {
 			m["obfs"] = map[string]any{"type": o.Obfs, "password": o.ObfsPass}
 		}
@@ -174,6 +177,10 @@ func serverTLS(in spec.Inbound) map[string]any {
 	switch s.Type {
 	case spec.SecurityTLS:
 		m := map[string]any{"enabled": true, "server_name": s.SNI, "alpn": s.ALPN, "certificate_path": s.CertPath, "key_path": s.KeyPath}
+		// tuic clients are told h3, which the server then has to offer
+		if len(s.ALPN) == 0 && in.Protocol == spec.ProtoTUIC {
+			m["alpn"] = []string{"h3"}
+		}
 		if s.ECHKey != "" {
 			m["ech"] = map[string]any{"enabled": true, "key": strings.Split(s.ECHKey, "\n")}
 		}

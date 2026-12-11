@@ -48,10 +48,17 @@
 
       <template v-else-if="tab === 'transport'">
         <template v-if="form.protocol !== 'forward'">
-          <SchemaForm v-model="transportModel" :fields="transportFields" prefix="transport." :context="{ protocol: form.protocol }" />
+          <SchemaForm v-model="transportModel" :fields="transportFields" prefix="transport." :context="{ protocol: form.protocol, core: daemon?.kind ?? '' }" />
           <p v-if="!transportFields.length" class="text-base-content/50 text-sm">{{ $t('This protocol has its own transport.') }}</p>
           <div v-if="secured" class="divider my-0">{{ $t('Security') }}</div>
-          <SchemaForm v-if="secured" v-model="securityModel" :fields="securityFields" prefix="security." :context="{ protocol: form.protocol }" />
+          <SchemaForm v-if="secured" v-model="securityModel" :fields="securityFields" prefix="security." :context="{ protocol: form.protocol, core: daemon?.kind ?? '' }" />
+          <section v-if="caddyfile" class="surface flex flex-col gap-2 p-4">
+            <p class="text-base-content/60 text-sm">{{ $t('Put this in the Caddy site that serves your domain, then give the host that domain, port 443 and TLS.') }}</p>
+            <div class="flex items-start gap-2">
+              <pre class="min-w-0 flex-1 overflow-x-auto font-mono text-xs">{{ caddyfile }}</pre>
+              <CopyButton :value="caddyfile" />
+            </div>
+          </section>
 
           <section v-if="secured && form.security.type === 'tls'" class="surface flex flex-col gap-3 p-4">
             <FormField label="Certificate" name="cert_source" :hint="certHints[certSource]">
@@ -97,6 +104,7 @@
               <FormField label="Public key" name="security.reality.public_key"><input v-model="reality.public_key" class="input w-full font-mono text-xs" readonly></FormField>
               <FormField label="Private key" name="security.reality.private_key" required><input v-model="reality.private_key" class="input w-full font-mono text-xs" type="password" autocomplete="off"></FormField>
             </div>
+            <button v-if="daemon?.kind === 'xray'" type="button" class="btn btn-sm self-start" @click="newMldsa65"><Icon name="fa6-solid:key" size="12" /> {{ $t('Generate ML-DSA-65 keys') }}</button>
             <ConfirmButton type="button" class="btn btn-sm self-start" confirm-label="Clients must update their link" @confirmed="newKeys"><Icon name="fa6-solid:key" size="12" /> {{ $t('Generate new key pair') }}</ConfirmButton>
             <FormField label="PROXY header to the target" name="security.reality.xver" hint="The target must accept the PROXY header.">
               <select class="select w-full" :value="reality.xver ?? 0" @change="reality.xver = Number(($event.target as HTMLSelectElement).value)">
@@ -106,6 +114,7 @@
               </select>
               <p v-if="reality.xver && daemon?.kind === 'singbox'" class="text-warning mt-1 text-xs">{{ $t('sing-box cannot send a PROXY header, so this does nothing there.') }}</p>
             </FormField>
+            <SchemaForm v-model="securityModel" :fields="realityFields" prefix="security." :context="{ core: daemon?.kind ?? '' }" />
             <FormField label="Spider X" name="security.reality.spider_x" hint="The path REALITY crawls on the target. Rarely needs changing."><input v-model="reality.spider_x" class="input w-full font-mono" placeholder="/"></FormField>
           </section>
 
@@ -148,6 +157,12 @@
         <SchemaForm v-model="optionsModel" :fields="optionFields" prefix="options." :context="{ protocol: form.protocol, core: daemon?.kind ?? '' }" />
         <p v-if="!optionFields.length && form.protocol !== 'turnable'" class="text-base-content/50 text-sm">{{ $t('This protocol has no extra settings.') }}</p>
 
+        <template v-if="form.protocol === 'vless' && daemon?.kind === 'xray'">
+          <ConfirmButton type="button" class="btn btn-sm self-start" confirm-label="Clients must update their link" @confirmed="newVlessEncryption">
+            <Icon name="fa6-solid:key" size="12" /> {{ $t('Generate VLESS encryption keys') }}
+          </ConfirmButton>
+        </template>
+
         <ConfirmButton v-if="['turnable', 'wireguard'].includes(form.protocol)" type="button" class="btn btn-sm self-start" confirm-label="Clients must update their link" @confirmed="newServerKeys">
           <Icon name="fa6-solid:key" size="12" /> {{ $t('Generate new key pair') }}
         </ConfirmButton>
@@ -171,6 +186,8 @@
               <FormField label="Protocol" name="options.mux.protocol" hint="Xray clients always use their own Mux.Cool."><select class="select w-full" :value="mux.protocol || 'h2mux'" @change="setMux({ protocol: ($event.target as HTMLSelectElement).value })"><option value="h2mux">{{ $t('h2mux') }}</option><option value="smux">{{ $t('smux') }}</option><option value="yamux">{{ $t('yamux') }}</option></select></FormField>
               <FormField label="Streams per connection" name="options.mux.concurrency" hint="Empty leaves it to the client. Xray uses 8."><input type="number" min="0" max="1024" class="input w-full" :value="mux.concurrency || ''" placeholder="8" @input="setMux({ concurrency: Number(($event.target as HTMLInputElement).value) || 0 })"></FormField>
               <ToggleRow :model-value="!!mux.padding" label="Padding" hint="sing-box based clients only." @update:model-value="setMux({ padding: $event })" />
+              <FormField label="XUDP streams" name="options.mux.xudp_concurrency" hint="Xray clients only."><input type="number" min="-1" max="1024" class="input w-full" :value="mux.xudp_concurrency || ''" @input="setMux({ xudp_concurrency: Number(($event.target as HTMLInputElement).value) || 0 })"></FormField>
+              <FormField label="XUDP on port 443" name="options.mux.xudp_443" hint="Xray clients only."><select class="select w-full" :value="mux.xudp_443 ?? ''" @change="setMux({ xudp_443: ($event.target as HTMLSelectElement).value })"><option value="">{{ $t('Client default') }}</option><option value="reject">reject</option><option value="allow">allow</option><option value="skip">skip</option></select></FormField>
             </div>
           </template>
           <template v-if="fragmentable">
@@ -329,7 +346,11 @@ const transportFields = computed(() => (ownTransport.includes(form.value?.protoc
 // protocols that never run inside TLS here: their links and builders have no place for it
 const secured = computed(() => !['shadowsocks', 'socks', 'mixed', 'wireguard', 'shadowtls', 'mtproto', 'turnable'].includes(form.value?.protocol ?? ''))
 // an HTTP proxy can sit behind TLS, but REALITY needs a protocol the client links carry
-const securities = computed(() => (form.value?.protocol === 'http' ? (caps.value?.securities ?? []).filter(s => s !== 'reality') : caps.value?.securities))
+const securities = computed(() => {
+  const all = caps.value?.securities
+  if (form.value?.protocol === 'http') return all?.filter(s => s !== 'reality')
+  return form.value?.protocol === 'anytls' ? all?.filter(s => s !== 'none') : all
+})
 const securityFields = computed(() => {
   const fixedTLS = tlsOnly(form.value?.protocol)
   const paths = certSource.value === 'files'
@@ -337,6 +358,8 @@ const securityFields = computed(() => {
     .filter(f => !f.path.startsWith('reality') && (paths || !['cert_path', 'key_path'].includes(f.path)))
   return fixedTLS ? fields.filter(f => f.path !== 'type') : fields
 })
+// the REALITY knobs the section above has no hand written control for
+const realityFields = computed(() => (schema.value?.security ?? []).filter(f => f.path.startsWith('reality.') && f.group))
 // the naive daemon hands every connection to Caddy untouched, and these kinds have nothing to sniff
 const sniffable = computed(() => !['forward', 'mtproto', 'turnable'].includes(form.value?.protocol ?? '') && daemon.value?.kind !== 'naive')
 const optionFields = computed(() => (schema.value?.options ?? []).filter((f) => {
@@ -350,7 +373,7 @@ const optionFields = computed(() => (schema.value?.options ?? []).filter((f) => 
 
 // the trojan daemon is a TLS server, like upstream trojan
 function tlsOnly(p: string | undefined) {
-  return ['hysteria2', 'tuic', 'anytls', 'naive'].includes(p ?? '') || (p === 'trojan' && daemon.value?.kind === 'trojan')
+  return ['hysteria2', 'tuic', 'naive'].includes(p ?? '') || (p === 'trojan' && daemon.value?.kind === 'trojan')
 }
 
 watch(() => form.value?.protocol, (p) => {
@@ -359,6 +382,7 @@ watch(() => form.value?.protocol, (p) => {
   // TLS only protocols need tls from the start, and the rest of the forms must not keep a layer they cannot show
   if (tlsOnly(p) && f.security.type !== 'tls') f.security = { type: 'tls', cert_path: '/certs/fullchain.pem', key_path: '/certs/privkey.pem' }
   else if (!secured.value && f.security.type !== 'none') f.security = { type: 'none' }
+  else if (p === 'anytls' && f.security.type === 'none') f.security = { type: 'tls', cert_path: '/certs/fullchain.pem', key_path: '/certs/privkey.pem' }
   else if (p === 'http' && f.security.type === 'reality') f.security = { type: 'none' }
   if (ownTransport.includes(p ?? '') && f.transport.type !== 'tcp') f.transport = { type: 'tcp' }
 })
@@ -687,6 +711,25 @@ async function newKeys() {
   reality.value!.private_key = k.private
   reality.value!.public_key = k.public
 }
+
+async function newMldsa65() {
+  const k = await useApi<{ seed: string, verify: string }>('/tools/keys', { method: 'POST', body: { type: 'mldsa65' } })
+  reality.value!.mldsa65_seed = k.seed
+  reality.value!.mldsa65_verify = k.verify
+}
+
+async function newVlessEncryption() {
+  const k = await useApi<{ decryption: string, encryption: string }>('/tools/keys', { method: 'POST', body: { type: 'vless_encryption' } })
+  form.value!.options = { ...form.value!.options, ...k }
+}
+
+// what Caddy needs in front of a plaintext XHTTP inbound on loopback
+const caddyfile = computed(() => {
+  const f = form.value
+  if (!f || f.transport.type !== 'xhttp' || f.security.type !== 'none' || !f.listen.startsWith('127.')) return ''
+  const path = String(f.transport.path || '/').replace(/\/$/, '')
+  return `reverse_proxy ${path}/* h2c://${f.listen}:${f.port} {\n\tflush_interval -1\n}`
+})
 
 async function newShortId() {
   const r = await useApi<{ short_id: string }>('/tools/keys', { method: 'POST', body: { type: 'short_id' } })

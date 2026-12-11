@@ -1,7 +1,8 @@
 <template>
   <ToggleRow v-if="field.type === 'bool'" class="sm:col-span-2" :label="field.label" :hint="field.hint" :model-value="!!value" @update:model-value="emit('set', field.path, $event)" />
-  <FormField v-else :label="field.label" :hint="field.hint" :name="prefix + field.path" :class="field.type === 'list' || field.type === 'map' ? 'sm:col-span-2' : ''">
-    <select v-if="field.options" class="select w-full" :value="String(value ?? '')" @change="emit('set', field.path, ($event.target as HTMLSelectElement).value)">
+  <FormField v-else :label="field.label" :hint="field.hint" :name="prefix + field.path" :class="['list', 'map', 'json'].includes(field.type) ? 'sm:col-span-2' : ''">
+    <JsonField v-if="field.type === 'json'" :rows="3" allow-array :model-value="(value as Record<string, unknown> | undefined) ?? null" @update:model-value="emit('set', field.path, $event ?? undefined)" />
+    <select v-else-if="field.options" class="select w-full" :value="String(value ?? '')" @change="emit('set', field.path, ($event.target as HTMLSelectElement).value)">
       <option v-for="o in field.options" :key="o" :value="o">{{ o ? t(o) : t('(none)') }}</option>
     </select>
     <ChipInput v-else-if="field.type === 'list'" :model-value="(value as string[] | undefined) ?? []" @update:model-value="emit('set', field.path, $event)" />

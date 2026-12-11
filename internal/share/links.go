@@ -6,13 +6,21 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
+	"frostbite/internal/core/xray"
 	"frostbite/internal/spec"
 )
+
+// escape encodes a userinfo part. Clients read a + there literally, so spaces cannot be written as one.
+func escape(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+
+// wireGuardKeepalive is the interval, in seconds, WireGuard clients are told to use.
+const wireGuardKeepalive = 25
 
 // Link renders an upstream as a share link most clients can import.
 func Link(u spec.Upstream) (string, error) {
@@ -25,7 +33,7 @@ func Link(u spec.Upstream) (string, error) {
 	switch u.Protocol {
 	case spec.ProtoVLESS:
 		q := streamQuery(u)
-		q.Set("encryption", "none")
+		q.Set("encryption", cmp.Or(u.Options.Encryption, "none"))
 		setIf(q, "flow", u.Options.Flow)
 		muxQuery(q, u.Options.Mux)
 		return fmt.Sprintf("vless://%s@%s?%s#%s", u.UUID, hostport, q.Encode(), name), nil
@@ -34,10 +42,17 @@ func Link(u spec.Upstream) (string, error) {
 	case spec.ProtoTrojan:
 		q := streamQuery(u)
 		muxQuery(q, u.Options.Mux)
-		return fmt.Sprintf("trojan://%s@%s?%s#%s", url.QueryEscape(u.Password), hostport, q.Encode(), name), nil
+		return fmt.Sprintf("trojan://%s@%s?%s#%s", escape(u.Password), hostport, q.Encode(), name), nil
 	case spec.ProtoShadowsocks:
 		cred := base64.RawURLEncoding.EncodeToString([]byte(u.Options.Method + ":" + u.Password))
+		// SIP022 wants 2022 credentials percent encoded rather than base64
+		if strings.HasPrefix(u.Options.Method, "2022-") {
+			cred = u.Options.Method + ":" + escape(u.Password)
+		}
 		q := url.Values{}
+		if u.Options.UoT {
+			q.Set("uot", "1")
+		}
 		muxQuery(q, u.Options.Mux)
 		return fmt.Sprintf("ss://%s@%s%s#%s", cred, hostport, withQuery(q), name), nil
 	case spec.ProtoHysteria2:
@@ -49,10 +64,17 @@ func Link(u spec.Upstream) (string, error) {
 		setIf(q, "ech", u.Security.ECHConfig)
 		setIf(q, "obfs", u.Options.Obfs)
 		setIf(q, "obfs-password", u.Options.ObfsPass)
-		setIf(q, "mport", u.Options.Ports)
+		setIf(q, "mport", strings.ReplaceAll(u.Options.Ports, ":", "-"))
 		setInt(q, "upmbps", u.Options.UpMbps)
 		setInt(q, "downmbps", u.Options.DownMbps)
-		return fmt.Sprintf("hysteria2://%s@%s?%s#%s", url.QueryEscape(u.Password), hostport, q.Encode(), name), nil
+		setIf(q, "hop_interval", u.Options.HopInterval)
+		// Happ takes the same interval in seconds
+		setInt(q, "mportHopInt", seconds(u.Options.HopInterval))
+		setIf(q, "pinSHA256", u.Security.PinnedCert)
+		if len(u.Security.ALPN) > 0 {
+			q.Set("alpn", strings.Join(u.Security.ALPN, ","))
+		}
+		return fmt.Sprintf("hysteria2://%s@%s?%s#%s", escape(u.Password), hostport, q.Encode(), name), nil
 	case spec.ProtoTUIC:
 		q := url.Values{}
 		setIf(q, "sni", u.Security.SNI)
@@ -61,10 +83,12 @@ func Link(u spec.Upstream) (string, error) {
 			alpn = strings.Join(u.Security.ALPN, ",")
 		}
 		q.Set("alpn", alpn)
-		q.Set("udp_relay_mode", "native")
+		q.Set("udp_relay_mode", cmp.Or(u.Options.UDPRelay, "native"))
+		setIf(q, "pcs", u.Security.PinnedCert)
 		setIf(q, "congestion_control", u.Options.CongestCtl)
 		if u.Options.ZeroRTT {
 			q.Set("zero_rtt_handshake", "true")
+			q.Set("reduce_rtt", "1")
 		}
 		setIf(q, "heartbeat", u.Options.Heartbeat)
 		setIf(q, "ech", u.Security.ECHConfig)
@@ -72,7 +96,7 @@ func Link(u spec.Upstream) (string, error) {
 			q.Set("allow_insecure", "1")
 			q.Set("insecure", "1")
 		}
-		return fmt.Sprintf("tuic://%s:%s@%s?%s#%s", u.UUID, url.QueryEscape(u.Password), hostport, q.Encode(), name), nil
+		return fmt.Sprintf("tuic://%s:%s@%s?%s#%s", u.UUID, escape(u.Password), hostport, q.Encode(), name), nil
 	case spec.ProtoAnyTLS:
 		q := url.Values{}
 		setIf(q, "sni", u.Security.SNI)
@@ -84,14 +108,38 @@ func Link(u spec.Upstream) (string, error) {
 			q.Set("alpn", strings.Join(u.Security.ALPN, ","))
 		}
 		setIf(q, "ech", u.Security.ECHConfig)
+		setIf(q, "pcs", u.Security.PinnedCert)
+		// mihomo reads the pin under this name, and takes one
+		pin, _, _ := strings.Cut(u.Security.PinnedCert, ",")
+		setIf(q, "hpkp", pin)
+		if r := u.Security.Reality; u.Security.Type == spec.SecurityReality && r != nil {
+			q.Set("security", "reality")
+			q.Set("pbk", r.PublicKey)
+			q.Set("fp", cmp.Or(u.Security.Fingerprint, "chrome"))
+			if len(r.ServerNames) > 0 {
+				q.Set("sni", r.ServerNames[0])
+			}
+			if len(r.ShortIDs) > 0 {
+				q.Set("sid", r.ShortIDs[0])
+			}
+		}
+		setIf(q, "idle_session_check_interval", u.Options.IdleCheck)
+		setIf(q, "idle_session_timeout", u.Options.IdleTimeout)
+		setInt(q, "min_idle_session", u.Options.MinIdle)
 		fragmentQuery(q, u.Options.Fragment)
-		return fmt.Sprintf("anytls://%s@%s?%s#%s", url.QueryEscape(u.Password), hostport, q.Encode(), name), nil
+		return fmt.Sprintf("anytls://%s@%s?%s#%s", escape(u.Password), hostport, q.Encode(), name), nil
 	case spec.ProtoNaive:
 		// uot and sni are the parameters Throne and NekoBox read, UDP over TCP is answered by sing-box and the naive daemon
 		q := url.Values{"uot": {"1"}}
 		setIf(q, "sni", u.Security.SNI)
+		setInt(q, "insecure-concurrency", u.Options.NaiveConc)
+		setIf(q, "extra-headers", headerLines(u.Options.NaiveExtra))
 		fragmentQuery(q, u.Options.Fragment)
-		return fmt.Sprintf("naive+https://%s:%s@%s?%s#%s", url.QueryEscape(u.Username), url.QueryEscape(u.Password), hostport, q.Encode(), name), nil
+		scheme := "naive+https"
+		if u.Options.NaiveQUIC {
+			scheme = "naive+quic"
+		}
+		return fmt.Sprintf("%s://%s:%s@%s?%s#%s", scheme, escape(u.Username), escape(u.Password), hostport, q.Encode(), name), nil
 	case spec.ProtoMTProto:
 		secret := u.Password
 		if u.Options.MTMode == "padded" {
@@ -108,9 +156,13 @@ func Link(u spec.Upstream) (string, error) {
 		q.Set("publickey", u.Options.WGPublic)
 		q.Set("address", u.Options.WGAddress+"/32")
 		setInt(q, "mtu", u.Options.WGMTU)
+		setInt(q, "keepalive", wireGuardKeepalive)
 		setIf(q, "dns", u.Options.WGDNS)
-		return fmt.Sprintf("wireguard://%s@%s?%s#%s", url.QueryEscape(u.Password), hostport, q.Encode(), name), nil
+		return fmt.Sprintf("wireguard://%s@%s?%s#%s", escape(u.Password), hostport, q.Encode(), name), nil
 	case spec.ProtoSOCKS, spec.ProtoMixed:
+		if u.Username == "" {
+			return fmt.Sprintf("socks://%s#%s", hostport, name), nil
+		}
 		cred := base64.RawURLEncoding.EncodeToString([]byte(u.Username + ":" + u.Password))
 		return fmt.Sprintf("socks://%s@%s#%s", cred, hostport, name), nil
 	case spec.ProtoHTTP:
@@ -125,6 +177,11 @@ func Link(u spec.Upstream) (string, error) {
 		q := url.Values{}
 		if scheme == "https" {
 			setIf(q, "sni", u.Security.SNI)
+			setIf(q, "fp", u.Security.Fingerprint)
+			setIf(q, "pcs", u.Security.PinnedCert)
+			if len(u.Security.ALPN) > 0 {
+				q.Set("alpn", strings.Join(u.Security.ALPN, ","))
+			}
 			if u.Security.Insecure {
 				q.Set("insecure", "1")
 			}
@@ -150,6 +207,28 @@ func streamQuery(u spec.Upstream) url.Values {
 	setIf(q, "serviceName", t.ServiceName)
 	setIf(q, "mode", t.Mode)
 	setIf(q, "seed", t.KCPSeed)
+	if host, path, ok := t.HTTPDisguise(); ok {
+		q.Set("headerType", "http")
+		setIf(q, "host", host)
+		setIf(q, "path", path)
+	}
+	if t.Type == spec.TransportWS {
+		setInt(q, "heartbeat_period", t.Heartbeat)
+		setInt(q, "ed", t.EarlyData)
+	}
+	setIf(q, "extra", xhttpExtra(t))
+	setIf(q, "fm", string(t.FinalMask))
+	if k := t.KCP; k != nil && typ == spec.TransportKCP {
+		setIf(q, "headerType", k.Header)
+		setInt(q, "mtu", k.MTU)
+		setInt(q, "tti", k.TTI)
+	}
+	if g := t.GRPC; g != nil && typ == spec.TransportGRPC {
+		setIf(q, "authority", g.Authority)
+		if g.MultiMode {
+			q.Set("mode", "multi")
+		}
+	}
 
 	sec := s.Type
 	if sec == "" {
@@ -171,6 +250,8 @@ func streamQuery(u spec.Upstream) url.Values {
 	case spec.SecurityTLS:
 		setIf(q, "sni", s.SNI)
 		setIf(q, "ech", s.ECHConfig)
+		setIf(q, "pcs", s.PinnedCert)
+		setIf(q, "vcn", s.VerifyName)
 	case spec.SecurityReality:
 		if r := s.Reality; r != nil {
 			if len(r.ServerNames) > 0 {
@@ -181,6 +262,7 @@ func streamQuery(u spec.Upstream) url.Values {
 				q.Set("sid", r.ShortIDs[0])
 			}
 			setIf(q, "spx", r.SpiderX)
+			setIf(q, "pqv", r.Mldsa65Verify)
 		}
 		if s.Fingerprint == "" {
 			q.Set("fp", "chrome")
@@ -189,9 +271,35 @@ func streamQuery(u spec.Upstream) url.Values {
 	return q
 }
 
+// xhttpExtra is the XHTTP settings as the extra JSON Xray clients read from links, or empty.
+func xhttpExtra(t spec.Transport) string {
+	m := xray.XHTTPExtra(t, false)
+	if len(m) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(m)
+	return string(raw)
+}
+
+// headerLines writes headers the way NaiveProxy's extra-headers takes them.
+func headerLines(h map[string]string) string {
+	lines := make([]string, 0, len(h))
+	for _, k := range slices.Sorted(maps.Keys(h)) {
+		lines = append(lines, k+": "+h[k])
+	}
+	return strings.Join(lines, "\r\n")
+}
+
 // vmessLink renders the base64 json form v2rayN introduced.
 func vmessLink(u spec.Upstream) string {
 	t, s := u.Transport, u.Security
+	// the base64 form has no field for a REALITY key, so those links take the URL form
+	if s.Type == spec.SecurityReality {
+		q := streamQuery(u)
+		q.Set("encryption", "auto")
+		muxQuery(q, u.Options.Mux)
+		return fmt.Sprintf("vmess://%s@%s:%d?%s#%s", u.UUID, bracket(u.Address), u.Port, q.Encode(), url.PathEscape(u.Name))
+	}
 	net := t.Type
 	if net == "" {
 		net = spec.TransportTCP
@@ -208,12 +316,34 @@ func vmessLink(u spec.Upstream) string {
 	if s.Insecure {
 		doc["insecure"] = "1"
 	}
+	if host, path, ok := t.HTTPDisguise(); ok {
+		doc["type"], doc["host"], doc["path"] = "http", host, path
+	}
+	if k := t.KCP; k != nil && t.Type == spec.TransportKCP && k.Header != "" {
+		doc["type"] = k.Header
+	}
+	if g := t.GRPC; g != nil && t.Type == spec.TransportGRPC && g.MultiMode {
+		doc["type"] = "multi"
+	}
+	if s.PinnedCert != "" {
+		doc["pcs"] = s.PinnedCert
+	}
+	if s.VerifyName != "" {
+		doc["vcn"] = s.VerifyName
+	}
+	if t.Type == spec.TransportXHTTP {
+		doc["type"] = cmp.Or(t.Mode, "auto")
+		if x := xhttpExtra(t); x != "" {
+			doc["extra"] = json.RawMessage(x)
+		}
+	}
 	// Throne reads what the v2rayN form has no field for from throneExtra.
 	extra := url.Values{}
 	setIf(extra, "headers", headerList(t))
 	muxQuery(extra, u.Options.Mux)
 	if s.Type == spec.SecurityTLS {
 		fragmentQuery(extra, u.Options.Fragment)
+		setIf(extra, "ech", s.ECHConfig)
 	}
 	if len(extra) > 0 {
 		doc["throneExtra"] = extra.Encode()
@@ -285,6 +415,10 @@ func muxQuery(q url.Values, m *spec.Mux) {
 	q.Set("muxtype", proto)
 	setInt(q, "mux_max_streams", m.Concurrency)
 	setInt(q, "muxsmax", m.Concurrency)
+	// Throne's Xray profiles read these instead
+	setInt(q, "mux_concurrency", m.Concurrency)
+	setInt(q, "mux_xudp_concurrency", m.XUDP)
+	setIf(q, "mux_xudp_proxy_udp443", m.XUDP443)
 	if m.Padding {
 		q.Set("mux_padding", "true")
 		q.Set("muxpad", "true")
@@ -304,7 +438,7 @@ func fragmentQuery(q url.Values, f *spec.Frag) {
 		return
 	}
 	q.Set("tls_fragment", "true")
-	q.Set("fragment", strings.Join([]string{cmp.Or(f.Packets, fragmentPackets), cmp.Or(f.Length, fragmentLength), cmp.Or(f.Interval, fragmentInterval)}, ","))
+	q.Set("fragment", strings.Join([]string{cmp.Or(f.Length, fragmentLength), cmp.Or(f.Interval, fragmentInterval), cmp.Or(f.Packets, fragmentPackets)}, ","))
 }
 
 // withQuery is ?query, or nothing for an empty one.

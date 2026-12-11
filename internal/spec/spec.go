@@ -121,6 +121,10 @@ type Sniffing struct {
 	Enabled      bool `json:"enabled" ui:"label=Sniff traffic"`
 	RouteOnly    bool `json:"route_only" ui:"label=Route only,hint=The sniffed name only picks the route. The connection still goes to the address the client asked for.,show=core:xray|trojan,advanced"`
 	DestOverride bool `json:"dest_override" ui:"label=Override destination,hint=Connect to the sniffed name instead of the address the client asked for.,show=core:trojan,advanced"`
+
+	Protocols    []string `json:"protocols,omitempty" ui:"label=Sniffers,hint=http tls quic or fakedns. Empty means http, tls and quic.,show=core:xray,advanced"`
+	Excluded     []string `json:"domains_excluded,omitempty" ui:"label=Excluded domains,show=core:xray,advanced"`
+	MetadataOnly bool     `json:"metadata_only,omitempty" ui:"label=Metadata only,show=core:xray,advanced"`
 }
 
 // Transport describes the stream layer under the proxy protocol.
@@ -133,6 +137,93 @@ type Transport struct {
 	Headers     map[string]string `json:"headers,omitempty" ui:"label=Extra headers,show=type:ws|httpupgrade|xhttp,advanced"`
 	EarlyData   int               `json:"early_data,omitempty" ui:"label=Max early data,show=type:ws,advanced"`
 	KCPSeed     string            `json:"kcp_seed,omitempty" ui:"label=mKCP seed,show=type:kcp,advanced"`
+
+	// the settings below only reach Xray
+	XHTTP     *XHTTP          `json:"xhttp,omitempty" ui:"show=type:xhttp;core:xray"`
+	KCP       *KCP            `json:"kcp,omitempty" ui:"show=type:kcp;core:xray"`
+	GRPC      *GRPC           `json:"grpc,omitempty" ui:"show=type:grpc;core:xray"`
+	Heartbeat int             `json:"heartbeat,omitempty" ui:"label=Ping interval (s),show=type:ws;core:xray,advanced"`
+	TCPHeader json.RawMessage `json:"tcp_header,omitempty" ui:"label=TCP header disguise,hint=Xray rawSettings.header object such as {\"type\": \"http\"},show=type:tcp;core:xray,advanced"`
+	Sockopt   *Sockopt        `json:"sockopt,omitempty" ui:"show=core:xray,group=Socket options"`
+	FinalMask json.RawMessage `json:"finalmask,omitempty" ui:"label=FinalMask,hint=Xray finalmask object with tcp, udp and quicParams. Clients get it too.,show=core:xray,advanced"`
+}
+
+// XHTTP holds the XHTTP knobs. Ranges are a number or from-to.
+type XHTTP struct {
+	PaddingBytes     string          `json:"padding_bytes,omitempty" ui:"label=Padding bytes,hint=100-1000 when empty,group=XHTTP padding"`
+	PaddingObfs      bool            `json:"padding_obfs,omitempty" ui:"label=Obfuscate padding,hint=Move the padding where the settings below say,group=XHTTP padding"`
+	PaddingKey       string          `json:"padding_key,omitempty" ui:"label=Padding key,hint=x_padding when empty,group=XHTTP padding"`
+	PaddingHeader    string          `json:"padding_header,omitempty" ui:"label=Padding header,hint=X-Padding when empty,group=XHTTP padding"`
+	PaddingPlacement string          `json:"padding_placement,omitempty" ui:"label=Padding placement,options=|queryInHeader|cookie|header|query,group=XHTTP padding"`
+	PaddingMethod    string          `json:"padding_method,omitempty" ui:"label=Padding method,options=|repeat-x|tokenish,group=XHTTP padding"`
+	UplinkMethod     string          `json:"uplink_method,omitempty" ui:"label=Uplink HTTP method,hint=POST when empty. GET only in packet-up mode.,group=XHTTP requests"`
+	SessionPlacement string          `json:"session_placement,omitempty" ui:"label=Session ID placement,options=|path|cookie|header|query,group=XHTTP requests"`
+	SessionKey       string          `json:"session_key,omitempty" ui:"label=Session ID key,group=XHTTP requests"`
+	SeqPlacement     string          `json:"seq_placement,omitempty" ui:"label=Sequence placement,options=|path|cookie|header|query,group=XHTTP requests"`
+	SeqKey           string          `json:"seq_key,omitempty" ui:"label=Sequence key,group=XHTTP requests"`
+	DataPlacement    string          `json:"data_placement,omitempty" ui:"label=Uplink data placement,hint=cookie and header only work in packet-up mode,options=|auto|body|cookie|header,group=XHTTP requests"`
+	DataKey          string          `json:"data_key,omitempty" ui:"label=Uplink data key,group=XHTTP requests"`
+	ChunkSize        string          `json:"chunk_size,omitempty" ui:"label=Uplink chunk size,group=XHTTP requests"`
+	NoGRPCHeader     bool            `json:"no_grpc_header,omitempty" ui:"label=No gRPC header (client),group=XHTTP streaming"`
+	NoSSEHeader      bool            `json:"no_sse_header,omitempty" ui:"label=No SSE header (server),group=XHTTP streaming"`
+	MaxPostBytes     string          `json:"max_post_bytes,omitempty" ui:"label=Max bytes per POST,hint=1000000 when empty,group=XHTTP streaming"`
+	MinPostInterval  string          `json:"min_post_interval,omitempty" ui:"label=Min POST interval (ms),hint=30 when empty,group=XHTTP streaming"`
+	MaxBufferedPosts int             `json:"max_buffered_posts,omitempty" ui:"label=Max buffered POSTs (server),group=XHTTP streaming"`
+	StreamUpSecs     string          `json:"stream_up_secs,omitempty" ui:"label=Stream-up keepalive (s),hint=Server side. 20-80 when empty.,group=XHTTP streaming"`
+	MaxHeaderBytes   int             `json:"max_header_bytes,omitempty" ui:"label=Max request header bytes (server),group=XHTTP streaming"`
+	XMUX             *XMUX           `json:"xmux,omitempty"`
+	DownloadSettings json.RawMessage `json:"download_settings,omitempty" ui:"label=Download settings,hint=Xray downloadSettings object that sends the download over another address. Client side.,group=XHTTP extra"`
+	Extra            json.RawMessage `json:"extra,omitempty" ui:"label=Extra,hint=Any other XHTTP key, merged over everything above on both sides,group=XHTTP extra"`
+}
+
+// XMUX is how an XHTTP client reuses its connections.
+type XMUX struct {
+	MaxConcurrency string `json:"max_concurrency,omitempty" ui:"label=Max concurrency,hint=Set this or max connections,group=XMUX (client)"`
+	MaxConnections string `json:"max_connections,omitempty" ui:"label=Max connections,group=XMUX (client)"`
+	ReuseTimes     string `json:"reuse_times,omitempty" ui:"label=Max reuse times,group=XMUX (client)"`
+	RequestTimes   string `json:"request_times,omitempty" ui:"label=Max requests per connection,group=XMUX (client)"`
+	ReusableSecs   string `json:"reusable_secs,omitempty" ui:"label=Max reusable seconds,group=XMUX (client)"`
+	KeepAlive      int    `json:"keep_alive,omitempty" ui:"label=Keepalive period (s),group=XMUX (client)"`
+}
+
+// KCP tunes mKCP.
+type KCP struct {
+	Header      string `json:"header,omitempty" ui:"label=Packet disguise,options=|srtp|utp|wechat|dtls|wireguard,group=mKCP"`
+	MTU         int    `json:"mtu,omitempty" ui:"label=MTU,group=mKCP"`
+	TTI         int    `json:"tti,omitempty" ui:"label=TTI (ms),group=mKCP"`
+	Up          int    `json:"up,omitempty" ui:"label=Uplink capacity (MB/s),group=mKCP"`
+	Down        int    `json:"down,omitempty" ui:"label=Downlink capacity (MB/s),group=mKCP"`
+	Congestion  bool   `json:"congestion,omitempty" ui:"label=Congestion control,group=mKCP"`
+	ReadBuffer  int    `json:"read_buffer,omitempty" ui:"label=Read buffer (MB),group=mKCP"`
+	WriteBuffer int    `json:"write_buffer,omitempty" ui:"label=Write buffer (MB),group=mKCP"`
+}
+
+// GRPC tunes the gRPC transport.
+type GRPC struct {
+	Authority           string `json:"authority,omitempty" ui:"label=Authority,group=gRPC"`
+	MultiMode           bool   `json:"multi_mode,omitempty" ui:"label=Multi mode,group=gRPC"`
+	IdleTimeout         int    `json:"idle_timeout,omitempty" ui:"label=Idle timeout (s),group=gRPC"`
+	HealthCheckTimeout  int    `json:"health_check_timeout,omitempty" ui:"label=Health check timeout (s),group=gRPC"`
+	PermitWithoutStream bool   `json:"permit_without_stream,omitempty" ui:"label=Ping without streams,group=gRPC"`
+	InitialWindows      int    `json:"initial_windows_size,omitempty" ui:"label=Initial window size,group=gRPC"`
+	UserAgent           string `json:"user_agent,omitempty" ui:"label=User agent,group=gRPC"`
+}
+
+// Sockopt tunes the server's listening socket.
+type Sockopt struct {
+	TCPFastOpen       bool            `json:"tcp_fast_open,omitempty" ui:"label=TCP Fast Open"`
+	MPTCP             bool            `json:"mptcp,omitempty" ui:"label=Multipath TCP"`
+	Congestion        string          `json:"tcp_congestion,omitempty" ui:"label=TCP congestion,hint=Such as bbr"`
+	KeepAliveInterval int             `json:"keepalive_interval,omitempty" ui:"label=Keepalive interval (s)"`
+	KeepAliveIdle     int             `json:"keepalive_idle,omitempty" ui:"label=Keepalive idle (s)"`
+	UserTimeout       int             `json:"user_timeout,omitempty" ui:"label=TCP user timeout (ms)"`
+	MaxSeg            int             `json:"max_seg,omitempty" ui:"label=TCP max segment"`
+	WindowClamp       int             `json:"window_clamp,omitempty" ui:"label=TCP window clamp"`
+	Mark              int             `json:"mark,omitempty" ui:"label=Socket mark"`
+	Interface         string          `json:"interface,omitempty" ui:"label=Bind to interface"`
+	V6Only            bool            `json:"v6_only,omitempty" ui:"label=IPv6 only"`
+	TrustedXFF        []string        `json:"trusted_xff,omitempty" ui:"label=Trust X-Forwarded-For only with,hint=Header names a proxy must send for X-Forwarded-For to be believed. Empty always believes it."`
+	Custom            json.RawMessage `json:"custom,omitempty" ui:"label=Custom socket options,hint=Xray customSockopt array"`
 }
 
 // Security describes the TLS layer. Server-only fields never leave the panel in client output.
@@ -146,7 +237,15 @@ type Security struct {
 	KeyPath     string    `json:"key_path,omitempty" ui:"label=Key path,hint=Path on the node,show=type:tls"`
 	ECHKey      string    `json:"ech_key,omitempty" ui:"label=ECH key,show=type:tls,advanced"`
 	ECHConfig   string    `json:"ech_config,omitempty" ui:"label=ECH config,show=type:tls,advanced"`
-	Reality     *Reality  `json:"reality,omitempty"`
+	MinVersion  string    `json:"min_version,omitempty" ui:"label=Lowest TLS version,options=|1.2|1.3,show=type:tls;core:xray,group=More TLS"`
+	MaxVersion  string    `json:"max_version,omitempty" ui:"label=Highest TLS version,options=|1.2|1.3,show=type:tls;core:xray,group=More TLS"`
+	Ciphers     []string  `json:"cipher_suites,omitempty" ui:"label=TLS 1.2 cipher suites,show=type:tls;core:xray,group=More TLS"`
+	Curves      []string  `json:"curves,omitempty" ui:"label=Key exchange groups,show=type:tls;core:xray,group=More TLS"`
+	RejectSNI   bool      `json:"reject_unknown_sni,omitempty" ui:"label=Reject unknown server names,show=type:tls;core:xray,group=More TLS"`
+	Resumption  bool      `json:"session_resumption,omitempty" ui:"label=Session resumption,show=type:tls;core:xray,group=More TLS"`
+	PinnedCert  string    `json:"pinned_cert_sha256,omitempty" ui:"label=Pinned certificate SHA-256 (client),hint=Clients accept only this certificate. Separate several with commas.,show=type:tls,group=More TLS"`
+	VerifyName  string    `json:"verify_name,omitempty" ui:"label=Verify certificate name (client),show=type:tls;core:xray,group=More TLS"`
+	Reality     *Reality  `json:"reality,omitempty" ui:"show=type:reality;core:xray"`
 	ACME        *ACME     `json:"acme,omitempty"`
 	Existing    *Existing `json:"existing,omitempty"`
 }
@@ -213,19 +312,40 @@ type Reality struct {
 	ShortIDs    []string `json:"short_ids" ui:"label=Short IDs"`
 	SpiderX     string   `json:"spider_x,omitempty" ui:"label=Spider X,advanced"`
 	XVer        int      `json:"xver,omitempty"` // send a PROXY protocol header of this version to the target, 0 for none
+
+	MinClientVer  string          `json:"min_client_ver,omitempty" ui:"label=Min client version,group=More REALITY"`
+	MaxClientVer  string          `json:"max_client_ver,omitempty" ui:"label=Max client version,group=More REALITY"`
+	MaxTimeDiff   int             `json:"max_time_diff,omitempty" ui:"label=Max clock difference (ms),group=More REALITY"`
+	Mldsa65Seed   string          `json:"mldsa65_seed,omitempty" ui:"label=ML-DSA-65 seed (server),hint=From xray mldsa65,group=More REALITY"`
+	Mldsa65Verify string          `json:"mldsa65_verify,omitempty" ui:"label=ML-DSA-65 verify key (client),group=More REALITY"`
+	LimitUpload   json.RawMessage `json:"limit_fallback_upload,omitempty" ui:"label=Limit fallback upload,hint=Xray limitFallbackUpload object,group=More REALITY"`
+	LimitDownload json.RawMessage `json:"limit_fallback_download,omitempty" ui:"label=Limit fallback download,hint=Xray limitFallbackDownload object,group=More REALITY"`
 }
 
 // Options are protocol specific knobs, each one only used by the protocols that know it.
 type Options struct {
 	Flow        string              `json:"flow,omitempty" ui:"label=Flow,options=|xtls-rprx-vision,show=protocol:vless"`
-	Method      string              `json:"method,omitempty" ui:"label=Cipher,options=2022-blake3-aes-128-gcm|2022-blake3-aes-256-gcm|2022-blake3-chacha20-poly1305|chacha20-ietf-poly1305|aes-128-gcm|aes-256-gcm,show=protocol:shadowsocks"`
+	Decryption  string              `json:"decryption,omitempty" ui:"label=VLESS decryption (server),hint=Post-quantum VLESS encryption. Empty means none.,show=protocol:vless;core:xray,advanced"`
+	Encryption  string              `json:"encryption,omitempty" ui:"label=VLESS encryption (client),hint=The matching half clients get,show=protocol:vless;core:xray,advanced"`
+	Fallbacks   json.RawMessage     `json:"fallbacks,omitempty" ui:"label=Fallbacks,hint=Xray fallbacks array. TCP with TLS or REALITY only.,show=protocol:vless|trojan;core:xray,advanced"`
+	Method      string              `json:"method,omitempty" ui:"label=Cipher,options=2022-blake3-aes-128-gcm|2022-blake3-aes-256-gcm|chacha20-ietf-poly1305|aes-128-gcm|aes-256-gcm,show=protocol:shadowsocks"`
 	ServerKey   string              `json:"server_key,omitempty" ui:"label=Server key,show=protocol:shadowsocks"`
 	UpMbps      int                 `json:"up_mbps,omitempty" ui:"label=Server upload (Mbps),hint=How fast the server sends at most. Clients get it as their download speed. Empty leaves it to the client.,show=protocol:hysteria2,advanced"`
 	DownMbps    int                 `json:"down_mbps,omitempty" ui:"label=Server download (Mbps),hint=How fast the server receives at most. Clients get it as their upload speed.,show=protocol:hysteria2,advanced"`
-	Obfs        string              `json:"obfs,omitempty" ui:"label=Obfuscation,options=|salamander,show=protocol:hysteria2,advanced"`
+	Obfs        string              `json:"obfs,omitempty" ui:"label=Obfuscation,options=|salamander|gecko,show=protocol:hysteria2,advanced"`
 	ObfsPass    string              `json:"obfs_pass,omitempty" ui:"label=Obfuscation password,show=protocol:hysteria2,advanced"`
 	Masquerade  string              `json:"masquerade,omitempty" ui:"label=Masquerade URL,show=protocol:hysteria2,advanced"`
 	Ports       string              `json:"ports,omitempty" ui:"label=Port hopping range,hint=Clients hop between ports in this range like 20000-30000. Forward the range to the inbound port on the node yourself. The panel does not.,show=protocol:hysteria2,advanced"`
+	HopInterval string              `json:"hop_interval,omitempty" ui:"label=Port hop interval (client),hint=Such as 30s,show=protocol:hysteria2,advanced"`
+	IgnoreBW    bool                `json:"ignore_client_bandwidth,omitempty" ui:"label=Ignore client bandwidth,hint=Clients are told to use BBR instead of their own speed settings.,show=protocol:hysteria2;core:singbox,advanced"`
+	UDPRelay    string              `json:"udp_relay_mode,omitempty" ui:"label=UDP relay mode (client),options=|native|quic,show=protocol:tuic,advanced"`
+	IdleCheck   string              `json:"idle_session_check_interval,omitempty" ui:"label=Idle session check interval (client),hint=Such as 30s,show=protocol:anytls,advanced"`
+	IdleTimeout string              `json:"idle_session_timeout,omitempty" ui:"label=Idle session timeout (client),hint=Such as 30s,show=protocol:anytls,advanced"`
+	MinIdle     int                 `json:"min_idle_session,omitempty" ui:"label=Idle sessions kept open (client),show=protocol:anytls,advanced"`
+	NaiveConc   int                 `json:"naive_concurrency,omitempty" ui:"label=Parallel tunnels (client),hint=NaiveProxy insecure-concurrency. Easier to fingerprint.,show=protocol:naive,advanced"`
+	NaiveExtra  map[string]string   `json:"naive_extra_headers,omitempty" ui:"label=Extra request headers (client),show=protocol:naive,advanced"`
+	NaiveQUIC   bool                `json:"naive_quic,omitempty" ui:"label=Clients use QUIC (HTTP/3),hint=Needs the port open for UDP too.,show=protocol:naive;core:singbox,advanced"`
+	UoT         bool                `json:"udp_over_tcp,omitempty" ui:"label=UDP over TCP (client),show=protocol:shadowsocks,advanced"`
 	CongestCtl  string              `json:"congestion,omitempty" ui:"label=Congestion control,options=bbr|cubic|new_reno,show=protocol:tuic,advanced"`
 	ZeroRTT     bool                `json:"zero_rtt,omitempty" ui:"label=0-RTT,show=protocol:tuic,advanced"`
 	Heartbeat   string              `json:"heartbeat,omitempty" ui:"label=Heartbeat,show=protocol:tuic,advanced"`
@@ -309,12 +429,22 @@ type Guard struct {
 	GiveUp   int    `json:"give_up,omitempty"`  // failed recoveries in a row before the core is stopped and the site served directly
 }
 
+// FlowApplies reports whether an XTLS flow can work, which takes raw TCP under TLS or REALITY, or VLESS encryption.
+func FlowApplies(t Transport, s Security, o Options) bool {
+	if o.Decryption != "" && o.Decryption != "none" {
+		return true
+	}
+	return (t.Type == "" || t.Type == TransportTCP) && (s.Type == SecurityTLS || s.Type == SecurityReality)
+}
+
 // Mux is client side multiplexing, advertised to clients through subscriptions.
 type Mux struct {
 	Enabled     bool   `json:"enabled" ui:"label=Multiplex"`
 	Protocol    string `json:"protocol,omitempty" ui:"label=Mux protocol,options=h2mux|smux|yamux,advanced"`
 	Concurrency int    `json:"concurrency,omitempty" ui:"label=Concurrency,advanced"`
 	Padding     bool   `json:"padding,omitempty" ui:"label=Padding,advanced"`
+	XUDP        int    `json:"xudp_concurrency,omitempty"` // Xray only
+	XUDP443     string `json:"xudp_443,omitempty"`         // Xray only: reject, allow or skip
 }
 
 // Frag is client side TLS fragmentation, advertised to clients through subscriptions.
@@ -384,4 +514,34 @@ type Rule struct {
 	Network      string   `json:"network,omitempty"`
 	Protocol     []string `json:"protocol,omitempty"` // sniffed protocol such as bittorrent or quic
 	Outbound     string   `json:"outbound"`
+}
+
+// HTTPDisguise reads the Host names and paths of a raw TCP transport dressed as HTTP, comma separated.
+func (t Transport) HTTPDisguise() (host, path string, ok bool) {
+	var h struct {
+		Type    string `json:"type"`
+		Request struct {
+			Path    []string `json:"path"`
+			Headers struct {
+				Host []string `json:"Host"`
+			} `json:"headers"`
+		} `json:"request"`
+	}
+	if (t.Type != "" && t.Type != TransportTCP) || json.Unmarshal(t.TCPHeader, &h) != nil || h.Type != "http" {
+		return "", "", false
+	}
+	return strings.Join(h.Request.Headers.Host, ","), strings.Join(h.Request.Path, ","), true
+}
+
+// NewHTTPDisguise is the Xray header object for comma separated Host names and paths.
+func NewHTTPDisguise(host, path string) json.RawMessage {
+	request := map[string]any{}
+	if path != "" {
+		request["path"] = strings.Split(path, ",")
+	}
+	if host != "" {
+		request["headers"] = map[string]any{"Host": strings.Split(host, ",")}
+	}
+	raw, _ := json.Marshal(map[string]any{"type": "http", "request": request})
+	return raw
 }

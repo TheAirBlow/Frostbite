@@ -58,7 +58,7 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 		m["protocol"] = "vless"
 		m["settings"] = map[string]any{"vnext": []any{map[string]any{
 			"address": u.Address, "port": u.Port,
-			"users": []any{map[string]any{"id": u.UUID, "encryption": "none", "flow": u.Options.Flow}},
+			"users": []any{map[string]any{"id": u.UUID, "encryption": cmp.Or(u.Options.Encryption, "none"), "flow": u.Options.Flow}},
 		}}}
 	case spec.ProtoVMess:
 		m["protocol"] = "vmess"
@@ -102,7 +102,7 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 	}
 	m["streamSettings"] = streamSettings(u.Transport, u.Security, false)
 	if u.Options.Mux != nil && u.Options.Mux.Enabled && muxable(u.Protocol) {
-		m["mux"] = map[string]any{"enabled": true, "concurrency": cmp.Or(u.Options.Mux.Concurrency, 8)}
+		m["mux"] = mux(*u.Options.Mux)
 	}
 	return m, nil
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 
 	"frostbite/internal/spec"
 )
@@ -70,6 +71,12 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 	if u.Protocol == spec.ProtoWireGuard {
 		return nil, fmt.Errorf("wireguard is an endpoint in sing-box, use EndpointFor")
 	}
+	if t := u.Transport.Type; t == spec.TransportXHTTP || t == spec.TransportKCP {
+		return nil, fmt.Errorf("transport %s is not supported by sing-box", t)
+	}
+	if e := u.Options.Encryption; e != "" && e != "none" {
+		return nil, fmt.Errorf("sing-box does not support VLESS encryption")
+	}
 	m := map[string]any{"tag": tag, "server": u.Address, "server_port": u.Port}
 	switch u.Protocol {
 	case spec.ProtoVLESS:
@@ -80,22 +87,34 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 		m["type"], m["password"] = "trojan", u.Password
 	case spec.ProtoShadowsocks:
 		m["type"], m["method"], m["password"] = "shadowsocks", u.Options.Method, u.Password
+		if u.Options.UoT {
+			m["udp_over_tcp"] = map[string]any{"enabled": true, "version": 2}
+		}
 	case spec.ProtoHysteria2:
 		m["type"], m["password"] = "hysteria2", u.Password
 		if u.Options.Obfs != "" {
 			m["obfs"] = map[string]any{"type": u.Options.Obfs, "password": u.Options.ObfsPass}
 		}
 		m["up_mbps"], m["down_mbps"] = u.Options.UpMbps, u.Options.DownMbps
+		if u.Options.HopInterval != "" {
+			m["hop_interval"] = u.Options.HopInterval
+		}
 		if u.Options.Ports != "" {
-			m["server_ports"] = []string{replaceDash(u.Options.Ports)}
+			m["server_ports"] = strings.Split(replaceDash(u.Options.Ports), ",")
 		}
 	case spec.ProtoTUIC:
 		m["type"], m["uuid"], m["password"] = "tuic", u.UUID, u.Password
 		m["congestion_control"] = u.Options.CongestCtl
 		m["zero_rtt_handshake"] = u.Options.ZeroRTT
-		m["heartbeat"] = u.Options.Heartbeat
+		setIf(m, "heartbeat", u.Options.Heartbeat)
+		setIf(m, "udp_relay_mode", u.Options.UDPRelay)
 	case spec.ProtoAnyTLS:
 		m["type"], m["password"] = "anytls", u.Password
+		setIf(m, "idle_session_check_interval", u.Options.IdleCheck)
+		setIf(m, "idle_session_timeout", u.Options.IdleTimeout)
+		if u.Options.MinIdle > 0 {
+			m["min_idle_session"] = u.Options.MinIdle
+		}
 	case spec.ProtoSOCKS, spec.ProtoMixed:
 		m["type"], m["version"] = "socks", "5"
 		m["username"], m["password"] = u.Username, u.Password
@@ -103,12 +122,33 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 		m["type"], m["username"], m["password"] = "naive", u.Username, u.Password
 		// the Frostbite naive daemon and sing-box both answer UDP over TCP, which plain NaiveProxy has no way to carry
 		m["udp_over_tcp"] = map[string]any{"enabled": true, "version": 2}
+		if u.Options.NaiveConc > 0 {
+			m["insecure_concurrency"] = u.Options.NaiveConc
+		}
+		if len(u.Options.NaiveExtra) > 0 {
+			m["extra_headers"] = u.Options.NaiveExtra
+		}
+		if u.Options.NaiveQUIC {
+			m["quic"] = true
+		}
 	case spec.ProtoHTTP:
 		m["type"], m["username"], m["password"] = "http", u.Username, u.Password
 	default:
 		return nil, fmt.Errorf("protocol %s is not supported by sing-box", u.Protocol)
 	}
 
+	if host, path, ok := u.Transport.HTTPDisguise(); ok {
+		// sing-box would speak HTTP/2 over TLS, which a raw header server does not answer
+		if u.Security.Type == spec.SecurityTLS || u.Security.Type == spec.SecurityReality {
+			return nil, fmt.Errorf("sing-box cannot send the HTTP disguise over TLS")
+		}
+		path, _, _ = strings.Cut(path, ",")
+		h := map[string]any{"type": "http", "method": "GET", "path": path}
+		if host != "" {
+			h["host"] = strings.Split(host, ",")
+		}
+		m["transport"] = h
+	}
 	if t := transport(u.Transport); t != nil {
 		m["transport"] = t
 	}
@@ -126,6 +166,13 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 }
 
 // clientTLS renders the outbound tls block.
+// setIf skips empty values, which sing-box rejects where it expects a duration.
+func setIf(m map[string]any, key, value string) {
+	if value != "" {
+		m[key] = value
+	}
+}
+
 func clientTLS(u spec.Upstream) map[string]any {
 	s := u.Security
 	needsTLS := s.Type == spec.SecurityTLS || s.Type == spec.SecurityReality

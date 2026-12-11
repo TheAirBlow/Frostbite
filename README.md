@@ -44,6 +44,7 @@ The dashboard is generated: edit `docker/grafana/build_dashboard.py` and run it 
 ## What it does
 - **Cores:** Xray and sing-box daemons, an **mtproto** daemon (Telegram proxy with a secret per user, fake TLS disguise), a **turnable** daemon that hides tunnels in a public VK call, a **naive** daemon (NaiveProxy inside Caddy that sends everyone who is not a proxy user on to your real site, with the visitor's address passed on by PROXY protocol or a header), a **trojan** daemon (a native trojan server that, like upstream trojan, sends everyone who is not a user on to your real site, with PROXY protocol, HTTPS, server name, header and per-name, per-ALPN or per-path site controls), plus an **edge** daemon that shares one public port between them by TLS server name and sends everything else to a decoy. The naive, trojan and mtproto daemons send their traffic out through an embedded sing-box, so routing rules (geosite, geoip and sniffed protocols included), DNS servers (DoH, DoT and DoQ too) and proxy, chain and WARP outbounds work there the same way they do on the sing-box daemon.
 - **Protocols:** VLESS (Reality, XHTTP, WS, gRPC, HTTPUpgrade), VMess, Trojan, Shadowsocks 2022, Hysteria2, TUIC, AnyTLS, Naive, SOCKS/HTTP and WireGuard.
+- **Behind your own web server:** the *VLESS + XHTTP behind Caddy* recipe listens on loopback without TLS, and its host tells clients to use TLS on your domain, so the node needs no certificate. Any plaintext inbound can do this through the host's *Client security* setting.
 - **Bridges:** relays and chains, with a map of how your servers connect.
 - **Certificates:** daemons get and renew Let's Encrypt certificates themselves, and show a self signed stand-in until the real one lands.
 - **WARP:** the panel registers a Cloudflare WARP account and cores use it as a WireGuard exit. WARP+ keys are supported.
@@ -117,6 +118,18 @@ The panel image is the API only and `frontend/Dockerfile` builds the web interfa
 A single binary with the UI embedded is still possible: `bun run generate` in `frontend/`, copy `.output/public` into `internal/frontend/dist` and `go build -tags frontend ./cmd/panel` (the static build needs `ssr: false` and no server routes).
 
 Configuration is `FROSTBITE_*` environment variables (or `data/config.json`), see `internal/common/config.go`.
+
+## Releasing
+
+Images are built and published from your machine. It needs Docker with Buildx, Go and bun.
+
+```sh
+./release.sh build           # every image for this machine, tagged :dev
+./release.sh build panel web # only some of them
+./release.sh publish         # check, build amd64 and arm64, push to ghcr.io
+```
+
+`publish` reads `GITHUB_TOKEN` from the environment or from `.env`, and wants a clean tree. For a release, bump `VERSION`, commit, run `git tag v$(cat VERSION)`, push both, then publish. That pushes `:X.Y.Z`, `:X.Y`, `:latest` (and `:X` from 1.0 on) and creates the GitHub release. Untagged commits go out as `:edge` and `:sha-<commit>`. `./release.sh help` lists the other settings.
 
 ## Things to know
 - Behind an edge daemon only Xray, naive and trojan inbounds learn the real client address (PROXY protocol). sing-box dropped support for it, so IP limits and "connected from" are not accurate for those.

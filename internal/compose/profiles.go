@@ -81,7 +81,8 @@ func (t *Topology) Profiles(u db.User, squadIDs []int64, mode ProfileMode) []Pro
 			continue
 		}
 		si := t.specInbound(in)
-		if si.IsLoopback() {
+		// a loopback inbound is only reachable through a host that names the proxy in front of it
+		if si.IsLoopback() && !slices.ContainsFunc(t.Hosts[id], func(h db.Host) bool { return h.Enabled && h.Address != "" }) {
 			continue
 		}
 		if isTurnable && mode != ModeTurnable {
@@ -96,7 +97,7 @@ func (t *Topology) Profiles(u db.User, squadIDs []int64, mode ProfileMode) []Pro
 			hosts = []db.Host{{ID: 0, InboundID: id, Remark: share.DefaultRemark, Enabled: true}}
 		}
 		for _, h := range hosts {
-			if !h.Enabled {
+			if !h.Enabled || (si.IsLoopback() && h.Address == "") {
 				continue
 			}
 			ep := share.Endpoint{Inbound: si, Host: HostOf(h), NodeAddress: node.Address, NodeName: node.Name, Country: node.Country, Username: u.Username}

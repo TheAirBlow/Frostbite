@@ -90,6 +90,7 @@ type Host struct {
 	Enabled         bool       `db:"enabled" json:"enabled"`
 	Sort            int32      `db:"sort" json:"sort"`
 	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
+	Security        string     `db:"security" json:"security"`
 }
 
 type Inbound struct {

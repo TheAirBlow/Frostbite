@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1 AS build
+# the output is plain JavaScript, so it is built once on the host architecture
+FROM --platform=$BUILDPLATFORM oven/bun:1 AS build
 WORKDIR /src
 ENV NUXT_TELEMETRY_DISABLED=1
 

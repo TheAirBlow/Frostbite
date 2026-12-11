@@ -22,6 +22,9 @@
           <FormField label="Port" name="port" hint="Empty uses the inbound port."><input v-model.number="draft.port" type="number" class="input w-full" :placeholder="String(inbound.port)" :readonly="!!h.bridge_inbound_id"></FormField>
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
+          <FormField label="Client security" name="security" hint="Pick TLS when a proxy such as Caddy terminates it in front of a plaintext inbound.">
+            <select v-model="draft.security" class="select w-full"><option value="">{{ $t('Inbound default') }}</option><option value="tls">tls</option><option value="none">{{ $t('none') }}</option></select>
+          </FormField>
           <FormField label="SNI override" name="sni" hint="The server name clients send. Empty uses the inbound's."><input v-model="draft.sni" class="input w-full font-mono"></FormField>
           <FormField label="Host header override" name="host"><input v-model="draft.host" class="input w-full font-mono"></FormField>
           <FormField label="Path override" name="path"><input v-model="draft.path" class="input w-full font-mono"></FormField>
@@ -97,7 +100,7 @@ const formApi = useForm(() => (editing.value ? draft.value : null), (h) => {
 function body(h: Host) {
   return {
     inbound_id: props.inboundId, remark: h.remark, address: h.address, port: h.port || null, sni: h.sni, host: h.host, path: h.path,
-    alpn: h.alpn, fingerprint: h.fingerprint, insecure: h.insecure, mux: h.mux, fragment: h.fragment, enabled: h.enabled, sort: h.sort,
+    alpn: h.alpn, fingerprint: h.fingerprint, insecure: h.insecure, security: h.security, mux: h.mux, fragment: h.fragment, enabled: h.enabled, sort: h.sort,
   }
 }
 

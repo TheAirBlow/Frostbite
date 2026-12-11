@@ -49,6 +49,14 @@ func (s *Server) genKeys(w http.ResponseWriter, r *http.Request) {
 		var k string
 		k, err = keys.SS2022(req.Method)
 		out = map[string]string{"key": k}
+	case "vless_encryption":
+		var d, e string
+		d, e, err = keys.VLESSEncryption()
+		out = map[string]string{"decryption": d, "encryption": e}
+	case "mldsa65":
+		var seed, verify string
+		seed, verify, err = keys.MLDSA65()
+		out = map[string]string{"seed": seed, "verify": verify}
 	case "short_id":
 		var id string
 		id, err = keys.ShortID(4)

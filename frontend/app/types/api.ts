@@ -141,6 +141,8 @@ export interface Reality {
   short_ids: string[]
   spider_x?: string
   xver?: number
+  mldsa65_seed?: string
+  mldsa65_verify?: string
 }
 
 export interface Security {
@@ -176,6 +178,8 @@ export interface Mux {
   protocol?: string
   concurrency?: number
   padding?: boolean
+  xudp_concurrency?: number
+  xudp_443?: string
 }
 
 export interface Fragment {
@@ -215,6 +219,7 @@ export interface Host {
   alpn: string[]
   fingerprint: string
   insecure: boolean
+  security: '' | 'tls' | 'none'
   mux: Mux | null
   fragment: Fragment | null
   enabled: boolean
@@ -349,11 +354,12 @@ export interface Preset {
 export interface SchemaField {
   path: string
   label: string
-  type: 'string' | 'number' | 'bool' | 'list' | 'map'
+  type: 'string' | 'number' | 'bool' | 'list' | 'map' | 'json'
   hint?: string
   options?: string[]
   show?: Record<string, string[]>
   advanced?: boolean
+  group?: string
 }
 
 export type Schema = Record<string, SchemaField[]>

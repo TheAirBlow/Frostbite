@@ -14,7 +14,7 @@
 </template>
 
 <script setup lang="ts">
-withDefaults(defineProps<{ rows?: number, placeholder?: string }>(), { rows: 6, placeholder: '{ }' })
+const props = withDefaults(defineProps<{ rows?: number, placeholder?: string, allowArray?: boolean }>(), { rows: 6, placeholder: '{ }' })
 const model = defineModel<Record<string, unknown> | null>({ default: null })
 
 const text = ref(model.value ? JSON.stringify(model.value, null, 2) : '')
@@ -29,7 +29,7 @@ function parse() {
   }
   try {
     const v = JSON.parse(raw)
-    if (typeof v !== 'object' || Array.isArray(v) || v === null) throw new Error('must be a json object')
+    if (typeof v !== 'object' || v === null || (!props.allowArray && Array.isArray(v))) throw new Error('must be a json object')
     error.value = ''
     model.value = v
   }

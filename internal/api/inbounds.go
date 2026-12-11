@@ -88,6 +88,8 @@ type inboundRequest struct {
 	EdgeSNI   []string        `json:"edge_sni"`
 	Preset    string          `json:"preset"`
 	Params    map[string]any  `json:"params"`
+
+	host *db.CreateHostParams // the first host a preset wants instead of the plain one
 }
 
 // specInbound converts a request into the spec form for validation.
@@ -235,7 +237,19 @@ func (s *Server) createInbound(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.MarkDirty()
 	s.audit(r, "inbound.create", in.Tag, map[string]any{"protocol": in.Protocol, "port": in.Port})
-	created(w, inboundResponse{Inbound: in, Hosts: s.defaultHosts(r.Context(), in)})
+	hosts := []db.Host{}
+	if req.host == nil {
+		hosts = s.defaultHosts(r.Context(), in)
+	} else {
+		req.host.InboundID = in.ID
+		h, err := s.Queries.CreateHost(r.Context(), *req.host)
+		if err != nil {
+			dbError(w, err)
+			return
+		}
+		hosts = append(hosts, h)
+	}
+	created(w, inboundResponse{Inbound: in, Hosts: hosts})
 }
 
 // insertInbound stores an inbound.
@@ -361,6 +375,7 @@ type hostRequest struct {
 	ALPN        []string   `json:"alpn"`
 	Fingerprint string     `json:"fingerprint"`
 	Insecure    bool       `json:"insecure"`
+	Security    string     `json:"security"`
 	Mux         *spec.Mux  `json:"mux"`
 	Fragment    *spec.Frag `json:"fragment"`
 	Enabled     *bool      `json:"enabled"`
@@ -372,6 +387,11 @@ func (h *hostRequest) clean() error {
 	h.Address = strings.TrimSpace(h.Address)
 	if h.Port != nil && (*h.Port < 1 || *h.Port > 65535) {
 		return spec.Invalid("port", "port must be between 1 and 65535")
+	}
+	switch h.Security {
+	case "", spec.SecurityTLS, spec.SecurityNone:
+	default:
+		return spec.Invalid("security", "a host connects with the inbound's security, tls or none")
 	}
 	if h.Remark == "" {
 		h.Remark = share.DefaultRemark
@@ -408,7 +428,7 @@ func (s *Server) createHost(w http.ResponseWriter, r *http.Request) {
 	h, err := s.Queries.CreateHost(r.Context(), db.CreateHostParams{
 		InboundID: req.InboundID, Remark: req.Remark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host,
 		Path: req.Path, Alpn: orEmpty(req.ALPN), Fingerprint: req.Fingerprint, Insecure: req.Insecure, Mux: req.Mux,
-		Fragment: req.Fragment, Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort,
+		Fragment: req.Fragment, Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort, Security: req.Security,
 	})
 	if err != nil {
 		dbError(w, err)
@@ -438,7 +458,7 @@ func (s *Server) updateHost(w http.ResponseWriter, r *http.Request) {
 	h, err := s.Queries.UpdateHost(r.Context(), db.UpdateHostParams{
 		ID: id, Remark: req.Remark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host, Path: req.Path,
 		Alpn: orEmpty(req.ALPN), Fingerprint: req.Fingerprint, Insecure: req.Insecure, Mux: req.Mux, Fragment: req.Fragment,
-		Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort,
+		Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort, Security: req.Security,
 	})
 	if err != nil {
 		dbError(w, err)

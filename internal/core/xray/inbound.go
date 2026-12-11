@@ -1,7 +1,9 @@
 package xray
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"strings"
 
 	"frostbite/internal/spec"
@@ -22,7 +24,9 @@ func Inbound(in spec.Inbound) (map[string]any, error) {
 			clients = append(clients, map[string]any{"id": u.UUID, "email": u.Name, "flow": flowOf(in, u)})
 		}
 		m["protocol"] = "vless"
-		m["settings"] = map[string]any{"clients": clients, "decryption": "none"}
+		settings := map[string]any{"clients": clients, "decryption": cmp.Or(in.Options.Decryption, "none")}
+		set(settings, "fallbacks", in.Options.Fallbacks)
+		m["settings"] = settings
 	case spec.ProtoVMess:
 		clients := make([]any, 0, len(in.Users))
 		for _, u := range in.Users {
@@ -36,7 +40,9 @@ func Inbound(in spec.Inbound) (map[string]any, error) {
 			clients = append(clients, map[string]any{"password": u.Password, "email": u.Name})
 		}
 		m["protocol"] = "trojan"
-		m["settings"] = map[string]any{"clients": clients}
+		settings := map[string]any{"clients": clients}
+		set(settings, "fallbacks", in.Options.Fallbacks)
+		m["settings"] = settings
 	case spec.ProtoShadowsocks:
 		m["protocol"] = "shadowsocks"
 		m["settings"] = shadowsocks(in)
@@ -62,16 +68,26 @@ func Inbound(in spec.Inbound) (map[string]any, error) {
 
 	if in.Protocol != spec.ProtoForward {
 		ss := streamSettings(in.Transport, in.Security, true)
+		sock := sockopt(in.Transport.Sockopt)
 		if in.Options.AcceptProxy {
-			ss["sockopt"] = map[string]any{"acceptProxyProtocol": true}
+			sock["acceptProxyProtocol"] = true
+		}
+		if len(sock) > 0 {
+			ss["sockopt"] = sock
 		}
 		m["streamSettings"] = ss
 	}
 	if in.Sniffing.Enabled {
+		sniffers := in.Sniffing.Protocols
+		if len(sniffers) == 0 {
+			sniffers = []string{"http", "tls", "quic"}
+		}
 		m["sniffing"] = map[string]any{
-			"enabled":      true,
-			"destOverride": []string{"http", "tls", "quic"},
-			"routeOnly":    in.Sniffing.RouteOnly,
+			"enabled":         true,
+			"destOverride":    sniffers,
+			"routeOnly":       in.Sniffing.RouteOnly,
+			"domainsExcluded": in.Sniffing.Excluded,
+			"metadataOnly":    in.Sniffing.MetadataOnly,
 		}
 	}
 	return m, nil
@@ -83,10 +99,7 @@ func flowOf(in spec.Inbound, u spec.User) string {
 	if flow == "" {
 		flow = in.Options.Flow
 	}
-	if in.Transport.Type != "" && in.Transport.Type != spec.TransportTCP {
-		return ""
-	}
-	if in.Security.Type != spec.SecurityTLS && in.Security.Type != spec.SecurityReality {
+	if !spec.FlowApplies(in.Transport, in.Security, in.Options) {
 		return ""
 	}
 	return flow
@@ -137,25 +150,31 @@ func streamSettings(t spec.Transport, s spec.Security, server bool) map[string]a
 	switch network {
 	case "", spec.TransportTCP:
 		network = "tcp"
+		if len(t.TCPHeader) > 0 {
+			ss["rawSettings"] = map[string]any{"header": t.TCPHeader}
+		}
 	case spec.TransportKCP:
-		network = "kcp"
-		ss["kcpSettings"] = map[string]any{"seed": t.KCPSeed, "header": map[string]any{"type": "none"}}
+		ss["kcpSettings"] = kcpSettings(t.KCP)
 	case spec.TransportWS:
 		ws := map[string]any{"path": t.Path, "headers": mergeHost(t.Headers, t.Host)}
 		if t.EarlyData > 0 {
 			ws["maxEarlyData"] = t.EarlyData
 		}
+		if t.Heartbeat > 0 {
+			ws["heartbeatPeriod"] = t.Heartbeat
+		}
 		ss["wsSettings"] = ws
 	case spec.TransportGRPC:
-		ss["grpcSettings"] = map[string]any{"serviceName": t.ServiceName}
+		ss["grpcSettings"] = grpcSettings(t)
 	case spec.TransportHTTPUpgrade:
 		ss["httpupgradeSettings"] = map[string]any{"path": t.Path, "host": t.Host, "headers": t.Headers}
 	case spec.TransportXHTTP:
-		mode := t.Mode
-		if mode == "" {
-			mode = "auto"
-		}
-		ss["xhttpSettings"] = map[string]any{"path": t.Path, "host": t.Host, "mode": mode, "headers": t.Headers}
+		x := map[string]any{"path": t.Path, "host": t.Host, "mode": cmp.Or(t.Mode, "auto"), "headers": t.Headers}
+		maps.Copy(x, XHTTPExtra(t, server))
+		ss["xhttpSettings"] = x
+	}
+	if fm := finalMask(t); fm != nil {
+		ss["finalmask"] = fm
 	}
 	ss["network"] = network
 
@@ -163,19 +182,23 @@ func streamSettings(t spec.Transport, s spec.Security, server bool) map[string]a
 	case spec.SecurityTLS:
 		ss["security"] = "tls"
 		tls := map[string]any{"serverName": s.SNI, "alpn": s.ALPN}
+		set(tls, "minVersion", s.MinVersion)
+		set(tls, "maxVersion", s.MaxVersion)
+		set(tls, "cipherSuites", strings.Join(s.Ciphers, ":"))
+		set(tls, "curvePreferences", s.Curves)
+		set(tls, "enableSessionResumption", s.Resumption)
 		if server {
 			if s.CertPath != "" {
 				tls["certificates"] = []any{map[string]any{"certificateFile": s.CertPath, "keyFile": s.KeyPath}}
 			}
-			if s.ECHKey != "" {
-				tls["echServerKeys"] = s.ECHKey
-			}
+			set(tls, "echServerKeys", s.ECHKey)
+			set(tls, "rejectUnknownSni", s.RejectSNI)
 		} else {
 			// xray dropped allowInsecure in 26.x and refuses configs that carry it
 			tls["fingerprint"] = s.Fingerprint
-			if s.ECHConfig != "" {
-				tls["echConfigList"] = s.ECHConfig
-			}
+			set(tls, "echConfigList", s.ECHConfig)
+			set(tls, "pinnedPeerCertSha256", s.PinnedCert)
+			set(tls, "verifyPeerCertByName", s.VerifyName)
 		}
 		ss["tlsSettings"] = tls
 	case spec.SecurityReality:
@@ -185,10 +208,17 @@ func streamSettings(t spec.Transport, s spec.Security, server bool) map[string]a
 			break
 		}
 		if server {
-			ss["realitySettings"] = map[string]any{
+			rs := map[string]any{
 				"show": false, "dest": r.Dest, "xver": r.XVer, "serverNames": r.ServerNames,
 				"privateKey": r.PrivateKey, "shortIds": append([]string{""}, r.ShortIDs...),
 			}
+			set(rs, "minClientVer", r.MinClientVer)
+			set(rs, "maxClientVer", r.MaxClientVer)
+			set(rs, "maxTimeDiff", r.MaxTimeDiff)
+			set(rs, "mldsa65Seed", r.Mldsa65Seed)
+			set(rs, "limitFallbackUpload", r.LimitUpload)
+			set(rs, "limitFallbackDownload", r.LimitDownload)
+			ss["realitySettings"] = rs
 		} else {
 			name := ""
 			if len(r.ServerNames) > 0 {
@@ -200,7 +230,7 @@ func streamSettings(t spec.Transport, s spec.Security, server bool) map[string]a
 			}
 			ss["realitySettings"] = map[string]any{
 				"serverName": name, "fingerprint": fpOr(s.Fingerprint), "publicKey": r.PublicKey,
-				"shortId": sid, "spiderX": r.SpiderX,
+				"shortId": sid, "spiderX": r.SpiderX, "mldsa65Verify": r.Mldsa65Verify,
 			}
 		}
 	default:

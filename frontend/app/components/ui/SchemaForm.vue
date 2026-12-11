@@ -4,9 +4,9 @@
       <SchemaField v-for="f in basic" :key="f.path" :field="f" :prefix="prefix" :model="model" @set="set" />
     </div>
     <!-- advanced knobs are tucked away, never removed -->
-    <Advanced v-if="extra.length" :title="moreTitle">
+    <Advanced v-for="[title, group] in folds" :key="title" :title="title">
       <div class="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
-        <SchemaField v-for="f in extra" :key="f.path" :field="f" :prefix="prefix" :model="model" @set="set" />
+        <SchemaField v-for="f in group" :key="f.path" :field="f" :prefix="prefix" :model="model" @set="set" />
       </div>
     </Advanced>
   </div>
@@ -48,6 +48,13 @@ const visible = computed(() => props.fields.filter((f) => {
     return accepted.includes(v)
   })
 }))
-const basic = computed(() => visible.value.filter(f => !f.advanced))
-const extra = computed(() => visible.value.filter(f => f.advanced))
+const basic = computed(() => visible.value.filter(f => !f.advanced && !f.group))
+const folds = computed(() => {
+  const out = new Map<string, Field[]>()
+  for (const f of visible.value.filter(f => f.advanced || f.group)) {
+    const title = f.group ?? props.moreTitle
+    out.set(title, [...(out.get(title) ?? []), f])
+  }
+  return [...out]
+})
 </script>

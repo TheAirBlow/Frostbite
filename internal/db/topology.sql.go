@@ -13,8 +13,8 @@ import (
 )
 
 const createHost = `-- name: CreateHost :one
-INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at
+INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security
 `
 
 type CreateHostParams struct {
@@ -33,6 +33,7 @@ type CreateHostParams struct {
 	Fragment        *spec.Frag `db:"fragment" json:"fragment"`
 	Enabled         bool       `db:"enabled" json:"enabled"`
 	Sort            int32      `db:"sort" json:"sort"`
+	Security        string     `db:"security" json:"security"`
 }
 
 func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (Host, error) {
@@ -52,6 +53,7 @@ func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (Host, e
 		arg.Fragment,
 		arg.Enabled,
 		arg.Sort,
+		arg.Security,
 	)
 	var i Host
 	err := row.Scan(
@@ -72,6 +74,7 @@ func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (Host, e
 		&i.Enabled,
 		&i.Sort,
 		&i.CreatedAt,
+		&i.Security,
 	)
 	return i, err
 }
@@ -272,7 +275,7 @@ func (q *Queries) DeleteRule(ctx context.Context, id int64) (int64, error) {
 }
 
 const getHost = `-- name: GetHost :one
-SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at FROM hosts WHERE id = $1
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security FROM hosts WHERE id = $1
 `
 
 func (q *Queries) GetHost(ctx context.Context, id int64) (Host, error) {
@@ -296,6 +299,7 @@ func (q *Queries) GetHost(ctx context.Context, id int64) (Host, error) {
 		&i.Enabled,
 		&i.Sort,
 		&i.CreatedAt,
+		&i.Security,
 	)
 	return i, err
 }
@@ -372,7 +376,7 @@ func (q *Queries) GetRule(ctx context.Context, id int64) (Rule, error) {
 }
 
 const listHosts = `-- name: ListHosts :many
-SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at FROM hosts ORDER BY inbound_id, sort, id
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security FROM hosts ORDER BY inbound_id, sort, id
 `
 
 func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
@@ -402,6 +406,7 @@ func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
 			&i.Enabled,
 			&i.Sort,
 			&i.CreatedAt,
+			&i.Security,
 		); err != nil {
 			return nil, err
 		}
@@ -569,8 +574,8 @@ func (q *Queries) ListRules(ctx context.Context) ([]Rule, error) {
 
 const updateHost = `-- name: UpdateHost :one
 UPDATE hosts SET remark = $2, address = $3, port = $4, sni = $5, host = $6, path = $7, alpn = $8, fingerprint = $9,
-    insecure = $10, mux = $11, fragment = $12, enabled = $13, sort = $14
-WHERE id = $1 RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at
+    insecure = $10, mux = $11, fragment = $12, enabled = $13, sort = $14, security = $15
+WHERE id = $1 RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security
 `
 
 type UpdateHostParams struct {
@@ -588,6 +593,7 @@ type UpdateHostParams struct {
 	Fragment    *spec.Frag `db:"fragment" json:"fragment"`
 	Enabled     bool       `db:"enabled" json:"enabled"`
 	Sort        int32      `db:"sort" json:"sort"`
+	Security    string     `db:"security" json:"security"`
 }
 
 func (q *Queries) UpdateHost(ctx context.Context, arg UpdateHostParams) (Host, error) {
@@ -606,6 +612,7 @@ func (q *Queries) UpdateHost(ctx context.Context, arg UpdateHostParams) (Host, e
 		arg.Fragment,
 		arg.Enabled,
 		arg.Sort,
+		arg.Security,
 	)
 	var i Host
 	err := row.Scan(
@@ -626,6 +633,7 @@ func (q *Queries) UpdateHost(ctx context.Context, arg UpdateHostParams) (Host, e
 		&i.Enabled,
 		&i.Sort,
 		&i.CreatedAt,
+		&i.Security,
 	)
 	return i, err
 }

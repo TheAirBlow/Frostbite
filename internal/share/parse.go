@@ -22,7 +22,10 @@ func ParseLink(raw string) (spec.Upstream, error) {
 
 	switch strings.ToLower(scheme) {
 	case "vmess":
-		return parseVMess(raw)
+		// the URL form has an @ that base64 never does
+		if !strings.Contains(raw, "@") {
+			return parseVMess(raw)
+		}
 	case "ss":
 		return parseSS(raw)
 	}
@@ -40,9 +43,16 @@ func ParseLink(raw string) (spec.Upstream, error) {
 	pass, _ := u.User.Password()
 
 	switch strings.ToLower(scheme) {
+	case "vmess":
+		up.Protocol, up.UUID = spec.ProtoVMess, u.User.Username()
+		readStream(&up, q)
+		up.Options.Mux = readMux(q)
 	case "vless":
 		up.Protocol, up.UUID = spec.ProtoVLESS, u.User.Username()
 		up.Options.Flow = q.Get("flow")
+		if e := q.Get("encryption"); e != "none" {
+			up.Options.Encryption = e
+		}
 		readStream(&up, q)
 		up.Options.Mux = readMux(q)
 	case "trojan":
@@ -58,18 +68,43 @@ func ParseLink(raw string) (spec.Upstream, error) {
 		up.Options.Obfs, up.Options.ObfsPass, up.Options.Ports = q.Get("obfs"), q.Get("obfs-password"), q.Get("mport")
 		up.Options.UpMbps, _ = strconv.Atoi(q.Get("upmbps"))
 		up.Options.DownMbps, _ = strconv.Atoi(q.Get("downmbps"))
+		up.Options.HopInterval, up.Security.PinnedCert = q.Get("hop_interval"), q.Get("pinSHA256")
+		if s := q.Get("mportHopInt"); s != "" && up.Options.HopInterval == "" {
+			up.Options.HopInterval = s + "s"
+		}
 	case "tuic":
 		up.Protocol, up.UUID, up.Password = spec.ProtoTUIC, u.User.Username(), pass
 		up.Security = quicTLS(q)
 		up.Options.CongestCtl = q.Get("congestion_control")
-		up.Options.ZeroRTT = isTrue(q.Get("zero_rtt_handshake"))
+		up.Security.PinnedCert = q.Get("pcs")
+		if m := q.Get("udp_relay_mode"); m != "native" {
+			up.Options.UDPRelay = m
+		}
+		up.Options.ZeroRTT = isTrue(q.Get("zero_rtt_handshake")) || isTrue(q.Get("reduce_rtt"))
 		up.Options.Heartbeat = q.Get("heartbeat")
 	case "anytls":
 		up.Protocol, up.Password = spec.ProtoAnyTLS, u.User.Username()
 		up.Security = quicTLS(q)
-		up.Security.Fingerprint = q.Get("fp")
+		up.Security.Fingerprint, up.Security.PinnedCert = q.Get("fp"), cmp.Or(q.Get("pcs"), q.Get("hpkp"))
+		if q.Get("security") == "reality" {
+			up.Security.Type = spec.SecurityReality
+			up.Security.Reality = &spec.Reality{ServerNames: []string{q.Get("sni")}, PublicKey: q.Get("pbk"), ShortIDs: []string{q.Get("sid")}}
+			up.Security.SNI = ""
+		}
+		up.Options.IdleCheck, up.Options.IdleTimeout = q.Get("idle_session_check_interval"), q.Get("idle_session_timeout")
+		up.Options.MinIdle, _ = strconv.Atoi(q.Get("min_idle_session"))
 		up.Options.Fragment = readFragment(q)
-	case "naive+https":
+	case "naive+https", "naive+quic":
+		up.Options.NaiveQUIC = strings.HasSuffix(strings.ToLower(scheme), "quic")
+		up.Options.NaiveConc, _ = strconv.Atoi(q.Get("insecure-concurrency"))
+		for _, line := range strings.Split(q.Get("extra-headers"), "\n") {
+			if k, v, ok := strings.Cut(line, ":"); ok {
+				if up.Options.NaiveExtra == nil {
+					up.Options.NaiveExtra = map[string]string{}
+				}
+				up.Options.NaiveExtra[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+		}
 		up.Protocol, up.Username, up.Password = spec.ProtoNaive, u.User.Username(), pass
 		up.Security = spec.Security{Type: spec.SecurityTLS, SNI: q.Get("sni")}
 		up.Options.Fragment = readFragment(q)
@@ -80,7 +115,8 @@ func ParseLink(raw string) (spec.Upstream, error) {
 		up.Protocol, up.Username, up.Password = spec.ProtoHTTP, u.User.Username(), pass
 		up.Security.Type = spec.SecurityNone
 		if scheme == "https" {
-			up.Security = spec.Security{Type: spec.SecurityTLS, SNI: q.Get("sni"), Insecure: isInsecure(q)}
+			up.Security = quicTLS(q)
+			up.Security.Fingerprint, up.Security.PinnedCert = q.Get("fp"), q.Get("pcs")
 		}
 	default:
 		return spec.Upstream{}, fmt.Errorf("unsupported link scheme %q", scheme)
@@ -102,14 +138,46 @@ func readStream(up *spec.Upstream, q url.Values) {
 		Headers: readHeaders(q.Get("headers")),
 	}
 	up.Transport.Path, up.Transport.EarlyData = splitEarlyData(q.Get("path"))
+	if x := q.Get("extra"); x != "" && json.Valid([]byte(x)) {
+		up.Transport.XHTTP = &spec.XHTTP{Extra: json.RawMessage(x)}
+	}
+	if fm := q.Get("fm"); fm != "" && json.Valid([]byte(fm)) {
+		up.Transport.FinalMask = json.RawMessage(fm)
+	}
+	if h := q.Get("headerType"); typ == spec.TransportKCP && h != "" && h != "none" {
+		up.Transport.KCP = &spec.KCP{Header: h}
+	}
+	if typ == spec.TransportGRPC && (q.Get("authority") != "" || q.Get("mode") == "multi") {
+		up.Transport.GRPC = &spec.GRPC{Authority: q.Get("authority"), MultiMode: q.Get("mode") == "multi"}
+		up.Transport.Mode = ""
+	}
 	if ed, err := strconv.Atoi(q.Get("ed")); err == nil && ed > 0 {
 		up.Transport.EarlyData = ed
 	}
 	up.Security = spec.Security{
 		Type: q.Get("security"), SNI: q.Get("sni"), Fingerprint: q.Get("fp"), Insecure: isInsecure(q), ECHConfig: q.Get("ech"),
+		PinnedCert: q.Get("pcs"), VerifyName: q.Get("vcn"),
 	}
 	if a := q.Get("alpn"); a != "" {
 		up.Security.ALPN = strings.Split(a, ",")
+	}
+	if typ == spec.TransportTCP && q.Get("headerType") == "http" {
+		up.Transport.TCPHeader = spec.NewHTTPDisguise(q.Get("host"), q.Get("path"))
+		up.Transport.Host, up.Transport.Path = "", ""
+	}
+	if typ == spec.TransportWS {
+		up.Transport.Heartbeat, _ = strconv.Atoi(q.Get("heartbeat_period"))
+	}
+	if k := up.Transport.KCP; typ == spec.TransportKCP {
+		mtu, _ := strconv.Atoi(q.Get("mtu"))
+		tti, _ := strconv.Atoi(q.Get("tti"))
+		if mtu > 0 || tti > 0 {
+			if k == nil {
+				k = &spec.KCP{}
+				up.Transport.KCP = k
+			}
+			k.MTU, k.TTI = mtu, tti
+		}
 	}
 	if up.Security.Type == "" {
 		up.Security.Type = spec.SecurityNone
@@ -117,7 +185,7 @@ func readStream(up *spec.Upstream, q url.Values) {
 	up.Options.Fragment = readFragment(q)
 	if up.Security.Type == spec.SecurityReality {
 		up.Security.Reality = &spec.Reality{
-			ServerNames: []string{q.Get("sni")}, PublicKey: q.Get("pbk"), ShortIDs: []string{q.Get("sid")}, SpiderX: q.Get("spx"),
+			ServerNames: []string{q.Get("sni")}, PublicKey: q.Get("pbk"), ShortIDs: []string{q.Get("sid")}, SpiderX: q.Get("spx"), Mldsa65Verify: q.Get("pqv"),
 		}
 	}
 }
@@ -146,6 +214,8 @@ func readMux(q url.Values) *spec.Mux {
 	}
 	m := &spec.Mux{Enabled: true, Protocol: proto, Padding: isTrue(q.Get("mux_padding")) || isTrue(q.Get("muxpad"))}
 	m.Concurrency, _ = strconv.Atoi(cmp.Or(q.Get("mux_max_streams"), q.Get("muxsmax")))
+	m.XUDP, _ = strconv.Atoi(q.Get("mux_xudp_concurrency"))
+	m.XUDP443 = q.Get("mux_xudp_proxy_udp443")
 	return m
 }
 
@@ -154,7 +224,11 @@ func readFragment(q url.Values) *spec.Frag {
 	if f := q.Get("fragment"); f != "" {
 		parts := strings.Split(f, ",")
 		if len(parts) == 3 {
-			return &spec.Frag{Enabled: true, Packets: parts[0], Length: parts[1], Interval: parts[2]}
+			// some links put the packets first
+			if parts[0] == "tlshello" {
+				parts = []string{parts[1], parts[2], parts[0]}
+			}
+			return &spec.Frag{Enabled: true, Length: parts[0], Interval: parts[1], Packets: parts[2]}
 		}
 		return &spec.Frag{Enabled: true}
 	}
@@ -233,6 +307,21 @@ func parseVMess(raw string) (spec.Upstream, error) {
 		up.Security.Type = spec.SecurityTLS
 	}
 	up.Security.Insecure = isTrue(str("insecure"))
+	up.Security.PinnedCert, up.Security.VerifyName = str("pcs"), str("vcn")
+	switch kind := str("type"); {
+	case up.Transport.Type == spec.TransportTCP && kind == "http":
+		up.Transport.TCPHeader = spec.NewHTTPDisguise(up.Transport.Host, up.Transport.Path)
+		up.Transport.Host, up.Transport.Path = "", ""
+	case up.Transport.Type == spec.TransportKCP && kind != "" && kind != "none":
+		up.Transport.KCP = &spec.KCP{Header: kind}
+	case up.Transport.Type == spec.TransportGRPC && kind == "multi":
+		up.Transport.GRPC = &spec.GRPC{MultiMode: true}
+	case up.Transport.Type == spec.TransportXHTTP:
+		up.Transport.Mode = kind
+		if x, err := json.Marshal(doc["extra"]); err == nil && doc["extra"] != nil {
+			up.Transport.XHTTP = &spec.XHTTP{Extra: x}
+		}
+	}
 	if a := str("alpn"); a != "" {
 		up.Security.ALPN = strings.Split(a, ",")
 	}
@@ -291,7 +380,7 @@ func parseSS(raw string) (spec.Upstream, error) {
 	q, _ := url.ParseQuery(rawQuery)
 	return spec.Upstream{
 		Name: name, Protocol: spec.ProtoShadowsocks, Address: u.Hostname(), Port: port, Password: pass,
-		Options: spec.Options{Method: method, Mux: readMux(q)},
+		Options: spec.Options{Method: method, Mux: readMux(q), UoT: isTrue(q.Get("uot"))},
 	}, nil
 }
 

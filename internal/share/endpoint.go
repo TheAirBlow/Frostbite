@@ -2,9 +2,11 @@
 package share
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"frostbite/internal/spec"
 )
@@ -20,6 +22,7 @@ type Host struct {
 	ALPN        []string
 	Fingerprint string
 	Insecure    bool
+	Security    string // what clients connect with when a proxy in front differs from the inbound: tls or none
 	Mux         *spec.Mux
 	Fragment    *spec.Frag
 }
@@ -53,11 +56,27 @@ func Upstream(ep Endpoint, u spec.User) (spec.Upstream, error) {
 		Security:  clientSecurity(in.Security, h),
 		Options:   in.Options,
 	}
-	if in.Protocol == spec.ProtoSOCKS || in.Protocol == spec.ProtoHTTP || in.Protocol == spec.ProtoMixed || in.Protocol == spec.ProtoNaive {
+	switch in.Protocol {
+	case spec.ProtoNaive:
 		up.Username = u.Name
+	case spec.ProtoSOCKS, spec.ProtoHTTP, spec.ProtoMixed:
+		// an open proxy must not be sent anyone's password
+		if in.Options.Auth {
+			up.Username = u.Name
+		} else {
+			up.Password = ""
+		}
+	case spec.ProtoShadowsocks:
+		// a 2022 client proves both the server's key and its own
+		if strings.HasPrefix(in.Options.Method, "2022-") && in.Options.ServerKey != "" {
+			up.Password = in.Options.ServerKey + ":" + u.Password
+		}
 	}
-	if in.Protocol == spec.ProtoVLESS && up.Options.Flow == "" {
-		up.Options.Flow = u.Flow
+	if in.Protocol == spec.ProtoVLESS {
+		up.Options.Flow = cmp.Or(up.Options.Flow, u.Flow)
+		if !spec.FlowApplies(in.Transport, in.Security, in.Options) {
+			up.Options.Flow = ""
+		}
 	}
 
 	if h.Path != "" {
@@ -85,6 +104,9 @@ func Upstream(ep Endpoint, u spec.User) (spec.Upstream, error) {
 	}
 	// Server secrets must never reach a client.
 	up.Options.ServerKey = ""
+	up.Options.Decryption = ""
+	up.Options.Fallbacks = nil
+	up.Transport.Sockopt = nil
 	up.Options.WGPrivate = ""
 	up.Options.TPrivate = ""
 	return up, nil
@@ -94,10 +116,18 @@ func Upstream(ep Endpoint, u spec.User) (spec.Upstream, error) {
 func clientSecurity(s spec.Security, h Host) spec.Security {
 	out := spec.Security{
 		Type: s.Type, SNI: s.SNI, ALPN: s.ALPN, Fingerprint: s.Fingerprint, Insecure: s.Insecure, ECHConfig: s.ECHConfig,
+		PinnedCert: s.PinnedCert, VerifyName: s.VerifyName,
 	}
-	if s.Reality != nil {
+	if h.Security != "" {
+		// the proxy in front terminates TLS, so none of the inbound's own certificate settings apply
+		if h.Security != s.Type {
+			out = spec.Security{Type: h.Security, Fingerprint: s.Fingerprint, ALPN: s.ALPN}
+		}
+	}
+	if s.Reality != nil && out.Type == spec.SecurityReality {
 		out.Reality = &spec.Reality{
 			ServerNames: s.Reality.ServerNames, PublicKey: s.Reality.PublicKey, ShortIDs: s.Reality.ShortIDs, SpiderX: s.Reality.SpiderX,
+			Mldsa65Verify: s.Reality.Mldsa65Verify,
 		}
 	}
 	if h.SNI != "" {
@@ -136,6 +166,10 @@ func (ep Endpoint) address() (string, int) {
 	if addr == "" {
 		addr = ep.NodeAddress
 	}
+	// an inbound only a local proxy can reach is published on the proxy's port
+	if port == 0 && ep.Inbound.IsLoopback() && ep.Host.Security == spec.SecurityTLS {
+		port = 443
+	}
 	if port == 0 {
 		port = ep.Inbound.Port
 	}
@@ -144,7 +178,7 @@ func (ep Endpoint) address() (string, int) {
 
 // Placeholders are the values a remark of the endpoint can refer to, for one user. See spec.RemarkPlaceholders.
 func Placeholders(ep Endpoint, u spec.User) spec.Placeholders {
-	sec := ep.Inbound.Security.Type
+	sec := cmp.Or(ep.Host.Security, ep.Inbound.Security.Type)
 	if sec == "" {
 		sec = "none"
 	}

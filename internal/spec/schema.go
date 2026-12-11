@@ -1,6 +1,9 @@
 package spec
 
 import (
+	"cmp"
+	"encoding/json"
+	"maps"
 	"reflect"
 	"strings"
 )
@@ -9,15 +12,16 @@ import (
 type Field struct {
 	Path     string              `json:"path"`
 	Label    string              `json:"label"`
-	Type     string              `json:"type"` // string, number, bool, list, map
+	Type     string              `json:"type"` // string, number, bool, list, map, json
 	Hint     string              `json:"hint,omitempty"`
 	Options  []string            `json:"options,omitempty"`
 	Show     map[string][]string `json:"show,omitempty"`
 	Advanced bool                `json:"advanced,omitempty"`
+	Group    string              `json:"group,omitempty"` // fields of one group fold together
 }
 
 // uiKeys are the keys a ui tag may contain.
-var uiKeys = []string{"label", "hint", "options", "show", "advanced"}
+var uiKeys = []string{"label", "hint", "options", "show", "advanced", "group"}
 
 // Schema returns the form fields for every editable section of an inbound.
 func Schema() map[string][]Field {
@@ -46,7 +50,17 @@ func fieldsOf(t reflect.Type, prefix string) []Field {
 			ft = ft.Elem()
 		}
 		if ft.Kind() == reflect.Struct {
-			out = append(out, fieldsOf(ft, prefix+name+".")...)
+			// a ui tag on the struct itself applies its show and group to everything inside
+			outer := parseUI(sf.Tag.Get("ui"))
+			for _, f := range fieldsOf(ft, prefix+name+".") {
+				if v, ok := outer["show"]; ok {
+					show := parseShow(v)
+					maps.Copy(show, f.Show)
+					f.Show = show
+				}
+				f.Group = cmp.Or(f.Group, outer["group"])
+				out = append(out, f)
+			}
 			continue
 		}
 
@@ -67,6 +81,8 @@ func fieldsOf(t reflect.Type, prefix string) []Field {
 				f.Show = parseShow(val)
 			case "advanced":
 				f.Advanced = true
+			case "group":
+				f.Group = val
 			}
 		}
 		out = append(out, f)
@@ -76,6 +92,9 @@ func fieldsOf(t reflect.Type, prefix string) []Field {
 
 // kindName maps a Go type to the small set of widgets the frontend knows.
 func kindName(t reflect.Type) string {
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return "json"
+	}
 	switch t.Kind() {
 	case reflect.Bool:
 		return "bool"
@@ -123,11 +142,13 @@ func isUIKey(p string) bool {
 	return false
 }
 
-// parseShow turns "type:ws|grpc" into a map of field -> accepted values.
+// parseShow turns "type:ws|grpc;core:xray" into a map of field -> accepted values, all of which must hold.
 func parseShow(v string) map[string][]string {
-	field, vals, ok := strings.Cut(v, ":")
-	if !ok {
-		return nil
+	out := map[string][]string{}
+	for _, cond := range strings.Split(v, ";") {
+		if field, vals, ok := strings.Cut(cond, ":"); ok {
+			out[field] = strings.Split(vals, "|")
+		}
 	}
-	return map[string][]string{field: strings.Split(vals, "|")}
+	return out
 }

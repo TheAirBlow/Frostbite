@@ -3,5 +3,7 @@ certs
 .env
 .git
 .idea
+docker-bake.hcl
+release.sh
 frontend
 internal/frontend/dist
