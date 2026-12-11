@@ -35,17 +35,6 @@
       </FormField>
       <FormField label="Welcome text" name="page_intro"><textarea v-model="sub.page_intro" rows="3" class="textarea w-full" maxlength="1000" /></FormField>
 
-      <FormField label="Buttons" name="page_links" hint="Links under the welcome text: your site, a chat, the rules. Up to 8.">
-        <div class="flex flex-col gap-2">
-          <div v-for="(l, i) in sub.page_links" :key="i" class="flex gap-2">
-            <input v-model="l.label" class="input input-sm w-32" maxlength="40" :placeholder="$t('Label')" :aria-label="$t('Label')">
-            <input v-model="l.url" class="input input-sm min-w-0 flex-1 font-mono text-xs" placeholder="https://" :aria-label="$t('Address')">
-            <button type="button" class="btn btn-sm btn-ghost btn-square" :title="$t('Remove')" @click="sub.page_links.splice(i, 1)"><Icon name="fa6-solid:xmark" size="12" /></button>
-          </div>
-          <button v-if="sub.page_links.length < 8" type="button" class="btn btn-sm self-start" @click="sub.page_links.push({ label: '', url: '' })"><Icon name="fa6-solid:plus" size="11" /> {{ $t('Add') }}</button>
-        </div>
-      </FormField>
-      <FormField label="Footer" name="footer" hint="A line under the page: a link to your site, terms, a contact."><input v-model="sub.footer" class="input w-full" maxlength="500"></FormField>
     </div>
 
     <div class="flex min-w-0 flex-col gap-3">
@@ -61,11 +50,25 @@
         <p v-if="sub.footer" class="text-base-content/60 text-xs">{{ sub.footer }}</p>
       </div>
 
+      <FormField label="Buttons" name="page_links" hint="Links under the welcome text: your site, a chat, the rules. Up to 8.">
+        <div class="flex flex-col gap-2">
+          <div v-for="(l, i) in sub.page_links" :key="i" class="flex gap-2">
+            <input v-model="l.label" class="input input-sm w-32" maxlength="40" :placeholder="$t('Label')" :aria-label="$t('Label')">
+            <input v-model="l.url" class="input input-sm min-w-0 flex-1 font-mono text-xs" placeholder="https://" :aria-label="$t('Address')">
+            <button type="button" class="btn btn-sm btn-ghost btn-square" :title="$t('Remove')" @click="sub.page_links.splice(i, 1)"><Icon name="fa6-solid:xmark" size="12" /></button>
+          </div>
+          <button v-if="sub.page_links.length < 8" type="button" class="btn btn-sm self-start" @click="sub.page_links.push({ label: '', url: '' })"><Icon name="fa6-solid:plus" size="11" /> {{ $t('Add') }}</button>
+        </div>
+      </FormField>
+      <FormField label="Footer" name="footer" hint="A line under the page: a link to your site, terms, a contact."><input v-model="sub.footer" class="input w-full" maxlength="500"></FormField>
       <ToggleRow v-model="sub.page_hide_connections" label="Hide single connections" hint="The page then offers only the subscription link." />
+    </div>
+
+    <div class="border-line flex min-w-0 flex-col gap-3 border-t pt-4 lg:col-span-2">
       <ToggleRow v-model="pickApps" label="Choose which apps are offered" hint="The first one for the visitor's system is shown with setup steps." />
       <FormField v-if="pickApps" label="Apps" name="page_apps">
-        <ul class="flex flex-col gap-1">
-          <li v-for="(a, i) in chosen" :key="a.id" class="bg-base-100 border-line flex items-center gap-2 rounded-lg border py-1 pr-1 pl-3">
+        <ul class="gap-2 sm:columns-2 2xl:columns-3">
+          <li v-for="(a, i) in chosen" :key="a.id" class="bg-base-100 border-line mb-1 flex break-inside-avoid items-center gap-2 rounded-lg border py-1 pr-1 pl-3">
             <span class="min-w-0 flex-1 truncate text-sm">{{ a.name }} <span class="text-base-content/60 text-xs">{{ a.platforms.join(', ') }}</span></span>
             <button type="button" class="btn btn-xs btn-ghost btn-square" :disabled="!i" :title="$t('Move up')" @click="move(i, -1)"><Icon name="fa6-solid:chevron-up" size="10" /></button>
             <button type="button" class="btn btn-xs btn-ghost btn-square" :disabled="i === chosen.length - 1" :title="$t('Move down')" @click="move(i, 1)"><Icon name="fa6-solid:chevron-down" size="10" /></button>

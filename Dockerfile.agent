@@ -44,7 +44,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -tags "${EGRESS_TAGS}" -ldflags="${EGRESS_LDFLAGS}" -o /out/agent ./cmd/agent-trojan
 
 FROM --platform=$BUILDPLATFORM alpine:3.22 AS fetch-xray
-ARG XRAY_VERSION=v26.3.27
+ARG XRAY_VERSION=v26.11.9
 ARG TARGETARCH
 RUN apk add --no-cache curl unzip \
     && case "${TARGETARCH}" in arm64) f=Xray-linux-arm64-v8a.zip ;; *) f=Xray-linux-64.zip ;; esac \

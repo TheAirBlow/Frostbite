@@ -10,19 +10,23 @@
       <Section :title="$t('Profile')" class="xl:col-span-2">
         <SubOverrideFields v-model="sub" />
       </Section>
-      <Section :title="$t('Behaviour')">
-        <div class="flex flex-col gap-1">
-          <FormField label="Format when the app is unknown" name="default_format">
-            <select v-model="sub.default_format" class="select w-full"><option value="auto">{{ $t('Guess from the app name') }}</option><option v-for="f in formats" :key="f" :value="f">{{ formatLabels[f] ?? f }}</option></select>
-          </FormField>
-          <FormField label="Refresh every (hours)" name="update_hours" hint="How often apps are asked to re-fetch."><input v-model.number="sub.update_hours" type="number" min="1" class="input w-28"></FormField>
-          <ToggleRow v-model="sub.notice_profiles" label="Tell inactive users why" hint="Expired and disabled users get one profile named after the reason." />
-          <ToggleRow v-model="sub.allow_no_hwid" label="Allow apps without a device id" hint="Many apps send none, so users with a device limit can't use them. Allowed apps are not counted against the limit." />
-          <ToggleRow v-model="sub.hide_bridges" label="Hide relay profiles" hint="Keeps subscriptions short by leaving out hosts that go through relays." />
+      <Section :title="$t('Behaviour')" class="xl:col-span-2">
+        <div class="grid content-start gap-x-6 gap-y-1 lg:grid-cols-2">
+          <div class="flex min-w-0 flex-col gap-1">
+            <FormField label="Format when the app is unknown" name="default_format">
+              <select v-model="sub.default_format" class="select w-full"><option value="auto">{{ $t('Guess from the app name') }}</option><option v-for="f in formats" :key="f" :value="f">{{ formatLabels[f] ?? f }}</option></select>
+            </FormField>
+            <FormField label="Refresh every (hours)" name="update_hours" hint="How often apps are asked to re-fetch."><input v-model.number="sub.update_hours" type="number" min="1" class="input w-28"></FormField>
+          </div>
+          <div class="flex min-w-0 flex-col gap-1">
+            <ToggleRow v-model="sub.notice_profiles" label="Tell inactive users why" hint="Expired and disabled users get one profile named after the reason." />
+            <ToggleRow v-model="sub.allow_no_hwid" label="Allow apps without a device id" hint="Many apps send none, so users with a device limit can't use them. Allowed apps are not counted against the limit." />
+            <ToggleRow v-model="sub.hide_bridges" label="Hide relay profiles" hint="Keeps subscriptions short by leaving out hosts that go through relays." />
+          </div>
         </div>
       </Section>
-      <Section :title="$t('Routing in apps')" hint="What Happ, Throne, Clash, sing-box and Xray configs send directly, through the proxy or nowhere.">
-        <div class="flex flex-col gap-2">
+      <Section :title="$t('Routing in apps')" hint="What Happ, Throne, Clash, sing-box and Xray configs send directly, through the proxy or nowhere." class="xl:col-span-2">
+        <div class="grid gap-x-6 gap-y-2 lg:grid-cols-2">
           <ToggleRow v-model="sub.client_routing.enabled" label="Send routing rules to apps" />
           <template v-if="sub.client_routing.enabled">
             <ToggleRow v-model="sub.client_routing.default_direct" label="Everything else goes directly" hint="Only the proxied lists use the proxy." />
