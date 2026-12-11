@@ -132,7 +132,7 @@ function setMux(patch: Partial<Mux>) {
   form.upstream!.options = { ...form.upstream!.options, mux: { enabled: false, ...mux.value, ...patch } }
 }
 // only cores that multiplex outbound connections, and only protocols they can carry
-const muxable = computed(() => ['xray', 'singbox'].includes(daemon.value?.kind ?? '') && ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(form.upstream?.protocol ?? ''))
+const muxable = computed(() => ['xray', 'singbox'].includes(daemon.value?.kind ?? '') && ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(form.upstream?.protocol ?? '') && form.upstream?.transport?.type !== 'xhttp')
 
 const inboundsOf = (daemonId: number) => inbounds.value.filter(i => i.daemon_id === daemonId && i.protocol !== 'forward')
 

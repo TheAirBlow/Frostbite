@@ -243,3 +243,10 @@ textarea::placeholder,
 .vc-tooltip__label {
   margin-bottom: 0.25rem;
 }
+
+/* daisyUI delays overflow clipping while a collapse closes, so its content paints over what is below */
+details.collapse:not([open])::details-content,
+details.collapse:not([open]) > .collapse-content {
+  overflow: clip;
+  transition-property: content-visibility, visibility, min-height, height, padding, background-color;
+}

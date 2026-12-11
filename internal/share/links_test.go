@@ -177,9 +177,19 @@ func TestMuxLinkParameters(t *testing.T) {
 			t.Errorf("%s is missing %s", link, want)
 		}
 	}
-	up.Options.Mux.Enabled = false
-	if link, _ := Link(up); strings.Contains(link, "mux") {
-		t.Errorf("mux that is off must not be written, Hiddify would turn it on: %s", link)
+	off := map[string]func(*spec.Upstream){
+		"disabled": func(u *spec.Upstream) { u.Options.Mux = &spec.Mux{} },
+		"unset":    func(u *spec.Upstream) { u.Options.Mux = nil },
+		"xhttp":    func(u *spec.Upstream) { u.Transport.Type = spec.TransportXHTTP },
+		"flow":     func(u *spec.Upstream) { u.Options.Flow = "xtls-rprx-vision" },
+	}
+	for name, change := range off {
+		u := up
+		change(&u)
+		link, _ := Link(u)
+		if !strings.Contains(link, "mux=false") || strings.Contains(link, "muxtype") {
+			t.Errorf("%s: mux must be written as off, with no muxtype: %s", name, link)
+		}
 	}
 }
 
@@ -191,8 +201,8 @@ func TestShadowsocksMux(t *testing.T) {
 		t.Fatalf("got %+v", out)
 	}
 	in.Options.Mux = nil
-	if link, _ := Link(in); strings.Contains(link, "?") {
-		t.Errorf("no query without options: %s", link)
+	if link, _ := Link(in); !strings.Contains(link, "?mux=false#") {
+		t.Errorf("only mux=false without options: %s", link)
 	}
 }
 

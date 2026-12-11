@@ -37,8 +37,8 @@
         <ToggleRow v-model="draft.enabled" label="Enabled" />
         <Advanced :title="$t('Multiplexing, fragmentation and order')">
           <FormField label="Sort order" name="sort" hint="Lower comes first in subscriptions."><input v-model.number="draft.sort" type="number" class="input w-28"></FormField>
-          <ToggleRow :model-value="!!draft.mux?.enabled" label="Multiplexing" hint="Many streams over one connection. Only clients that support it use it." @update:model-value="draft.mux = { ...(draft.mux ?? {}), enabled: $event } as Mux" />
-          <div v-if="draft.mux?.enabled" class="grid gap-3 sm:grid-cols-3">
+          <ToggleRow v-if="muxable" :model-value="!!draft.mux?.enabled" label="Multiplexing" hint="Many streams over one connection. Only clients that support it use it." @update:model-value="draft.mux = { ...(draft.mux ?? {}), enabled: $event } as Mux" />
+          <div v-if="muxable && draft.mux?.enabled" class="grid gap-3 sm:grid-cols-3">
             <FormField label="Protocol" name="mux.protocol"><select v-model="draft.mux.protocol" class="select w-full"><option value="">{{ $t('Client default') }}</option><option value="h2mux">{{ $t('h2mux') }}</option><option value="smux">{{ $t('smux') }}</option><option value="yamux">{{ $t('yamux') }}</option></select></FormField>
             <FormField label="Concurrency" name="mux.concurrency"><input v-model.number="draft.mux.concurrency" type="number" min="0" class="input w-full"></FormField>
             <ToggleRow v-model="draft.mux.padding" label="Padding" />
@@ -70,6 +70,8 @@ const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
 const hosts = computed(() => props.inbound.hosts)
+// Xray refuses multiplexing over XHTTP
+const muxable = computed(() => props.inbound.transport.type !== 'xhttp')
 const editing = ref(0)
 const draft = ref<Host>({} as Host)
 

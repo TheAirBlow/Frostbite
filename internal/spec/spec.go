@@ -447,6 +447,12 @@ type Mux struct {
 	XUDP443     string `json:"xudp_443,omitempty"`         // Xray only: reject, allow or skip
 }
 
+// MuxOn reports whether the client should multiplex. Xray refuses TCP over Mux.Cool on XHTTP and with XTLS flows.
+func (u Upstream) MuxOn() bool {
+	m := u.Options.Mux
+	return m != nil && m.Enabled && u.Transport.Type != TransportXHTTP && u.Options.Flow == ""
+}
+
 // Frag is client side TLS fragmentation, advertised to clients through subscriptions.
 type Frag struct {
 	Enabled  bool   `json:"enabled" ui:"label=Fragment TLS hello"`

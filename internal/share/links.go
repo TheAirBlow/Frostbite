@@ -35,13 +35,13 @@ func Link(u spec.Upstream) (string, error) {
 		q := streamQuery(u)
 		q.Set("encryption", cmp.Or(u.Options.Encryption, "none"))
 		setIf(q, "flow", u.Options.Flow)
-		muxQuery(q, u.Options.Mux)
+		muxQuery(q, u)
 		return fmt.Sprintf("vless://%s@%s?%s#%s", u.UUID, hostport, q.Encode(), name), nil
 	case spec.ProtoVMess:
 		return vmessLink(u), nil
 	case spec.ProtoTrojan:
 		q := streamQuery(u)
-		muxQuery(q, u.Options.Mux)
+		muxQuery(q, u)
 		return fmt.Sprintf("trojan://%s@%s?%s#%s", escape(u.Password), hostport, q.Encode(), name), nil
 	case spec.ProtoShadowsocks:
 		cred := base64.RawURLEncoding.EncodeToString([]byte(u.Options.Method + ":" + u.Password))
@@ -53,7 +53,7 @@ func Link(u spec.Upstream) (string, error) {
 		if u.Options.UoT {
 			q.Set("uot", "1")
 		}
-		muxQuery(q, u.Options.Mux)
+		muxQuery(q, u)
 		return fmt.Sprintf("ss://%s@%s%s#%s", cred, hostport, withQuery(q), name), nil
 	case spec.ProtoHysteria2:
 		q := url.Values{}
@@ -297,7 +297,7 @@ func vmessLink(u spec.Upstream) string {
 	if s.Type == spec.SecurityReality {
 		q := streamQuery(u)
 		q.Set("encryption", "auto")
-		muxQuery(q, u.Options.Mux)
+		muxQuery(q, u)
 		return fmt.Sprintf("vmess://%s@%s:%d?%s#%s", u.UUID, bracket(u.Address), u.Port, q.Encode(), url.PathEscape(u.Name))
 	}
 	net := t.Type
@@ -340,7 +340,7 @@ func vmessLink(u spec.Upstream) string {
 	// Throne reads what the v2rayN form has no field for from throneExtra.
 	extra := url.Values{}
 	setIf(extra, "headers", headerList(t))
-	muxQuery(extra, u.Options.Mux)
+	muxQuery(extra, u)
 	if s.Type == spec.SecurityTLS {
 		fragmentQuery(extra, u.Options.Fragment)
 		setIf(extra, "ech", s.ECHConfig)
@@ -400,12 +400,14 @@ func headerList(t spec.Transport) string {
 	return strings.Join(parts, "|")
 }
 
-// muxQuery asks for multiplexing in the forms Throne (mux, mux_*) and Hiddify (muxtype, mux*) read. Off writes
-// nothing, since Hiddify turns Xray mux on for any mux value.
-func muxQuery(q url.Values, m *spec.Mux) {
-	if m == nil || !m.Enabled {
+// muxQuery states multiplexing in the forms Throne (mux, mux_*) and Hiddify (muxtype, mux*) read. Off is written
+// out, or Throne applies its own default.
+func muxQuery(q url.Values, u spec.Upstream) {
+	if !u.MuxOn() {
+		q.Set("mux", "false")
 		return
 	}
+	m := u.Options.Mux
 	proto := m.Protocol
 	if proto == "" {
 		proto = "h2mux"

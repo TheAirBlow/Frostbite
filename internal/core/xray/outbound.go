@@ -101,8 +101,11 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 		return nil, fmt.Errorf("protocol %s is not supported by xray", u.Protocol)
 	}
 	m["streamSettings"] = streamSettings(u.Transport, u.Security, false)
-	if u.Options.Mux != nil && u.Options.Mux.Enabled && muxable(u.Protocol) {
-		m["mux"] = mux(*u.Options.Mux)
+	if muxable(u.Protocol) {
+		m["mux"] = map[string]any{"enabled": false}
+		if u.MuxOn() {
+			m["mux"] = mux(*u.Options.Mux)
+		}
 	}
 	return m, nil
 }

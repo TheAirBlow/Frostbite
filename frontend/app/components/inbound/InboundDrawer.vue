@@ -507,8 +507,8 @@ const fragment = computed(() => (form.value?.options.fragment ?? null) as Fragme
 function setFragment(patch: Partial<Fragment>) {
   form.value!.options = { ...form.value!.options, fragment: { enabled: false, ...fragment.value, ...patch } }
 }
-// sing-mux and Mux.Cool only carry these
-const muxable = computed(() => ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(form.value?.protocol ?? ''))
+// sing-mux and Mux.Cool only carry these, and Xray refuses both over XHTTP
+const muxable = computed(() => ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(form.value?.protocol ?? '') && form.value?.transport?.type !== 'xhttp')
 // hello fragmentation needs TLS over TCP
 const fragmentable = computed(() => {
   const f = form.value

@@ -421,8 +421,11 @@ func clashProxy(p spec.Upstream) map[string]any {
 		m["http-opts"] = opts
 	}
 
-	if mux := p.Options.Mux; mux != nil && mux.Enabled && clashMuxable(p.Protocol) {
-		m["smux"] = map[string]any{"enabled": true, "protocol": cmp.Or(mux.Protocol, "h2mux"), "max-streams": mux.Concurrency, "padding": mux.Padding}
+	if mux := p.Options.Mux; clashMuxable(p.Protocol) {
+		m["smux"] = map[string]any{"enabled": false}
+		if p.MuxOn() {
+			m["smux"] = map[string]any{"enabled": true, "protocol": cmp.Or(mux.Protocol, "h2mux"), "max-streams": mux.Concurrency, "padding": mux.Padding}
+		}
 	}
 	return core.Prune(m).(map[string]any)
 }

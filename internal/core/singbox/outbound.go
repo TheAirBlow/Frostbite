@@ -1,6 +1,7 @@
 package singbox
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"strconv"
@@ -155,12 +156,11 @@ func OutboundFor(u spec.Upstream, tag string) (map[string]any, error) {
 	if tls := clientTLS(u); tls != nil {
 		m["tls"] = tls
 	}
-	if mux := u.Options.Mux; mux != nil && mux.Enabled && muxable(u.Protocol) {
-		proto := mux.Protocol
-		if proto == "" {
-			proto = "h2mux"
+	if muxable(u.Protocol) {
+		m["multiplex"] = map[string]any{"enabled": false}
+		if mux := u.Options.Mux; u.MuxOn() {
+			m["multiplex"] = map[string]any{"enabled": true, "protocol": cmp.Or(mux.Protocol, "h2mux"), "padding": mux.Padding, "max_streams": mux.Concurrency}
 		}
-		m["multiplex"] = map[string]any{"enabled": true, "protocol": proto, "padding": mux.Padding, "max_streams": mux.Concurrency}
 	}
 	return m, nil
 }
