@@ -43,7 +43,7 @@ FROM build AS build-trojan
 RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -tags "${EGRESS_TAGS}" -ldflags="${EGRESS_LDFLAGS}" -o /out/agent ./cmd/agent-trojan
 
-FROM --platform=$BUILDPLATFORM alpine:3.22 AS fetch-xray
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS fetch-xray
 ARG XRAY_VERSION=v26.11.9
 ARG TARGETARCH
 RUN apk add --no-cache curl unzip \
@@ -51,7 +51,7 @@ RUN apk add --no-cache curl unzip \
     && curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/${f}" -o /xray.zip \
     && unzip -q /xray.zip -d /xray
 
-FROM alpine:3.22 AS base
+FROM alpine:3.25 AS base
 RUN apk add --no-cache ca-certificates tzdata
 ENV FROSTBITE_DATA_DIR=/data
 VOLUME ["/data"]
