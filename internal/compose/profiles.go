@@ -62,7 +62,7 @@ func (t *Topology) Profiles(u db.User, squadIDs []int64, mode ProfileMode) []Pro
 	var out []Profile
 	for _, id := range ids {
 		in, ok := t.Inbounds[id]
-		if !ok || !in.Enabled || in.Protocol == spec.ProtoForward {
+		if !ok || !in.Enabled || in.Hidden || in.Protocol == spec.ProtoForward {
 			continue
 		}
 		d := t.Daemons[in.DaemonID]
@@ -132,18 +132,25 @@ func (t *Topology) detourOf(in db.Inbound, u db.User, outer share.Endpoint) (spe
 	return spec.Upstream{}, false
 }
 
-// LoopbackTarget is where something on the same node reaches an inbound.
-func LoopbackTarget(in db.Inbound) string {
+// InboundTarget is where a Turnable server reaches one of the panel's inbounds: on the same node it dials loopback
+// on the host's published port (e.g. 127.0.0.1:443 when a local proxy fronts a loopback inbound, else the inbound's
+// listen address and port); on another node it dials the host's published address and port.
+func InboundTarget(sameNode bool, in db.Inbound, hosts []db.Host, node db.Node) string {
+	ep := share.Endpoint{Inbound: specInbound(in), Host: hostFor(hosts), NodeAddress: node.Address, NodeName: node.Name}
+	addr, port := ep.Address()
+	if !sameNode {
+		return net.JoinHostPort(addr, strconv.Itoa(port))
+	}
 	host := in.Listen
-	if host == "" || host == "0.0.0.0" || host == "::" {
+	if host == "" || host == "0.0.0.0" || host == "::" || port != int(in.Port) {
 		host = "127.0.0.1"
 	}
-	return net.JoinHostPort(host, strconv.Itoa(int(in.Port)))
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // ResolveRoutes points the Turnable destinations that lead to one of the panel's inbounds at that inbound's current
-// address, so changing its port does not leave a tunnel dangling.
-func (t *Topology) ResolveRoutes(o spec.Options) spec.Options {
+// address, so changing its port, host or node address does not leave a tunnel dangling.
+func (t *Topology) ResolveRoutes(nodeID int64, o spec.Options) spec.Options {
 	if len(o.TRoutes) == 0 {
 		return o
 	}
@@ -152,9 +159,12 @@ func (t *Topology) ResolveRoutes(o spec.Options) spec.Options {
 		if r.Kind != spec.RouteInbound {
 			continue
 		}
-		if target, ok := t.Inbounds[r.InboundID]; ok {
-			routes[i].Target = LoopbackTarget(target)
+		target, ok := t.Inbounds[r.InboundID]
+		if !ok {
+			continue
 		}
+		targetNodeID := t.Daemons[target.DaemonID].NodeID
+		routes[i].Target = InboundTarget(targetNodeID == nodeID, target, t.Hosts[target.ID], t.Nodes[targetNodeID])
 	}
 	o.TRoutes = routes
 	return o
@@ -164,22 +174,23 @@ func (t *Topology) ResolveRoutes(o spec.Options) spec.Options {
 // the port the Turnable app listens on, in whatever form the thing behind the tunnel needs.
 func (t *Topology) localProfiles(in db.Inbound, si spec.Inbound, node db.Node, u db.User, user spec.User, allowed map[int64]bool) []Profile {
 	ep := t.tunnelEndpoint(in, u)
+	several := len(user.Tunnel.Routes) > 1 || si.Options.TSplit
 	var out []Profile
 	for _, r := range si.Options.TurnableRoutes() {
-		name, granted := user.Tunnel.Routes[r.ID]
-		if !granted || !r.IsLocal() {
+		if _, granted := user.Tunnel.Routes[r.ID]; !granted || !r.IsLocal() {
 			continue
 		}
-		r.Name = name.Name
+		vars := t.routePlaceholders(ep, user, r)
+		r.Name = routeName(vars, r, several, in.Tag)
 		var (
 			up spec.Upstream
 			ok bool
 		)
 		switch r.Kind {
 		case spec.RouteInbound:
-			up, ok = t.localInbound(r, node, u, allowed)
+			up, ok = t.localInbound(r, u, allowed)
 		case spec.RouteCustom:
-			up, ok = localCustom(r, t.routePlaceholders(ep, user, r), user)
+			up, ok = localCustom(r, vars, user)
 		}
 		if ok {
 			out = append(out, Profile{Upstream: up, NodeID: node.ID, NodeName: node.Name, InboundID: in.ID, Country: node.Country, Via: "turnable-local"})
@@ -190,20 +201,25 @@ func (t *Topology) localProfiles(in db.Inbound, si spec.Inbound, node db.Node, u
 
 // localInbound describes one of the panel's inbounds as seen through a Turnable tunnel: same credentials and
 // settings, but the address is the port of the Turnable app on the device.
-func (t *Topology) localInbound(r spec.TurnableRouteSpec, node db.Node, u db.User, allowed map[int64]bool) (spec.Upstream, bool) {
+func (t *Topology) localInbound(r spec.TurnableRouteSpec, u db.User, allowed map[int64]bool) (spec.Upstream, bool) {
 	target, ok := t.Inbounds[r.InboundID]
 	// a user without access to the inbound has no credentials on it
 	if !ok || !target.Enabled || !allowed[target.ID] || target.Protocol == spec.ProtoForward || target.Protocol == spec.ProtoTurnable || target.Protocol == spec.ProtoShadowTLS {
 		return spec.Upstream{}, false
 	}
+	targetNode := t.Nodes[t.Daemons[target.DaemonID].NodeID]
 	tsi := specInbound(target)
 	host := hostFor(t.Hosts[target.ID])
+	origAddr := host.Address
 	host.Address, host.Port = "127.0.0.1", r.LocalPort
 
 	// The app talks to localhost, but the server still has to be addressed by its own name.
 	name := firstNonEmpty(host.SNI, tsi.Security.SNI, acmeDomain(tsi.Security))
-	if name == "" && net.ParseIP(node.Address) == nil {
-		name = node.Address
+	if name == "" && origAddr != "" && net.ParseIP(origAddr) == nil {
+		name = origAddr
+	}
+	if name == "" && net.ParseIP(targetNode.Address) == nil {
+		name = targetNode.Address
 	}
 	if host.SNI == "" && tsi.Security.Type == spec.SecurityTLS {
 		host.SNI = name
@@ -215,7 +231,7 @@ func (t *Topology) localInbound(r spec.TurnableRouteSpec, node db.Node, u db.Use
 		}
 	}
 
-	up, err := share.Upstream(share.Endpoint{Inbound: tsi, Host: host, NodeAddress: "127.0.0.1", NodeName: node.Name, Country: node.Country, Username: u.Username}, UserFor(tsi, u))
+	up, err := share.Upstream(share.Endpoint{Inbound: tsi, Host: host, NodeAddress: "127.0.0.1", NodeName: targetNode.Name, Country: targetNode.Country, Username: u.Username}, UserFor(tsi, u))
 	up.Name = r.Name
 	return up, err == nil
 }

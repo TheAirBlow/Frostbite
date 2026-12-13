@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col gap-3">
     <p class="text-base-content/60 text-sm">
-      {{ inbound.protocol === 'turnable' ? $t('A tunnel has one entry point. Only the first enabled host is used, for its address, port and remark.') : $t('One host per entry point. Each becomes its own profile.') }}
+      {{ inbound.protocol === 'turnable' ? $t('A tunnel has one entry point, used for its address, port and remark.') : $t('One host per entry point. Each becomes its own profile.') }}
     </p>
 
     <div v-for="h in hosts" :key="h.id" class="surface p-3">
@@ -15,8 +15,12 @@
       <p class="text-base-content/50 mt-1 font-mono text-xs">{{ h.address || nodeAddress }}:{{ h.port || inbound.port }}<template v-if="h.sni"> · sni {{ h.sni }}</template><template v-if="h.path"> · {{ h.path }}</template></p>
 
       <form v-if="editing === h.id" class="mt-3 flex flex-col gap-3" novalidate @submit.prevent="save(h)">
-        <FormField label="Remark" name="remark"><input v-model="draft.remark" class="input w-full" placeholder="{node} {protocol}"></FormField>
+        <FormField label="Remark" name="remark"><input v-model="draft.remark" class="input w-full" :placeholder="inbound.protocol === 'turnable' ? '{node} {inbound}' : '{node} {protocol}'"></FormField>
         <PlaceholderHelp class="-mt-1" :names="remarkPlaceholders" title="Remark placeholders" :insert="tok => draft.remark = appendPlaceholder(draft.remark, tok)" />
+        <template v-if="inbound.protocol === 'turnable'">
+          <FormField label="Remark for Turnable" name="turnable_remark" hint="Given to Turnable apps instead of the remark above. VPN apps still get the remark above. Empty uses the remark above."><input v-model="draft.turnable_remark" class="input w-full" placeholder="{node} {inbound}"></FormField>
+          <PlaceholderHelp class="-mt-1" :names="remarkPlaceholders" title="Remark placeholders" :insert="tok => draft.turnable_remark = appendPlaceholder(draft.turnable_remark, tok)" />
+        </template>
         <div class="grid gap-3 sm:grid-cols-3">
           <FormField class="sm:col-span-2" label="Address" name="address" :hint="h.bridge_inbound_id ? 'Kept in sync with the relay.' : 'Empty uses the node address.'"><input v-model="draft.address" class="input w-full font-mono" :placeholder="nodeAddress" :readonly="!!h.bridge_inbound_id"></FormField>
           <FormField label="Port" name="port" hint="Empty uses the inbound port."><input v-model.number="draft.port" type="number" class="input w-full" :placeholder="String(inbound.port)" :readonly="!!h.bridge_inbound_id"></FormField>
@@ -58,7 +62,7 @@
       </form>
     </div>
 
-    <button class="btn btn-sm btn-outline self-start" @click="add"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add host') }}</button>
+    <button v-if="inbound.protocol !== 'turnable' || !hosts.length" class="btn btn-sm btn-outline self-start" @click="add"><Icon name="fa6-solid:plus" size="12" /> {{ $t('Add host') }}</button>
   </div>
 </template>
 
@@ -86,6 +90,7 @@ const range = (v: string | undefined) => (!v || /^\d+(-\d+)?$/.test(v) ? undefin
 const formApi = useForm(() => (editing.value ? draft.value : null), (h) => {
   const e: Record<string, Check> = {}
   e.remark = checkPlaceholders(h.remark, remarkPlaceholders)
+  if (h.turnable_remark) e.turnable_remark = checkPlaceholders(h.turnable_remark, remarkPlaceholders)
   if (h.address) e.address = checkHost(h.address)
   if (h.port) e.port = checkPort(h.port)
   if (h.sni) e.sni = checkHost(h.sni)
@@ -101,14 +106,15 @@ const formApi = useForm(() => (editing.value ? draft.value : null), (h) => {
 
 function body(h: Host) {
   return {
-    inbound_id: props.inboundId, remark: h.remark, address: h.address, port: h.port || null, sni: h.sni, host: h.host, path: h.path,
+    inbound_id: props.inboundId, remark: h.remark, turnable_remark: h.turnable_remark, address: h.address, port: h.port || null, sni: h.sni, host: h.host, path: h.path,
     alpn: h.alpn, fingerprint: h.fingerprint, insecure: h.insecure, security: h.security, mux: h.mux, fragment: h.fragment, enabled: h.enabled, sort: h.sort,
   }
 }
 
 async function add() {
   try {
-    const h = await useApi<Host>('/hosts', { method: 'POST', body: { inbound_id: props.inboundId, remark: '{node} {protocol}', alpn: [], enabled: true } })
+    const remark = props.inbound.protocol === 'turnable' ? '{node} {inbound}' : '{node} {protocol}'
+    const h = await useApi<Host>('/hosts', { method: 'POST', body: { inbound_id: props.inboundId, remark, alpn: [], enabled: true } })
     emit('changed')
     await nextTick()
     editing.value = h.id

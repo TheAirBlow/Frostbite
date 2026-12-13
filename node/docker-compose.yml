@@ -98,3 +98,14 @@ services:
       - ./certs:/certs
       # For "Use Caddy's certificate": Caddy's data folder, the one holding certificates/ (/data/caddy in Caddy's image).
       # - /var/lib/caddy/.local/share/caddy:/caddy:ro
+
+  # Dedicated userspace WireGuard daemon with embedded sing-box for routing and stats.
+  wireguard:
+    <<: *agent
+    profiles: [wireguard]
+    image: ${FROSTBITE_IMAGE_WIREGUARD:-ghcr.io/theairblow/frostbite-agent-wireguard:latest}
+    environment:
+      <<: *agent-env
+      FROSTBITE_TOKEN: ${FROSTBITE_WIREGUARD_TOKEN:-}
+    volumes:
+      - ./data/wireguard:/data

@@ -13,7 +13,7 @@
     <article v-for="(r, i) in model" :key="i" class="bg-base-100 border-line flex flex-col gap-3 rounded-xl border p-3">
       <div class="flex items-center gap-2">
         <span class="badge badge-primary badge-soft font-mono">{{ r.id || '?' }}</span>
-        <span class="text-base-content/60 min-w-0 flex-1 truncate text-sm">{{ r.name || r.target || $t('New destination') }}</span>
+        <span class="text-base-content/60 min-w-0 flex-1 truncate text-sm">{{ r.name || displayTarget(r) || $t('New destination') }}</span>
         <button type="button" class="btn btn-ghost btn-xs btn-square text-error" :disabled="model.length === 1" :title="model.length === 1 ? $t('A tunnel needs at least one destination') : $t('Remove')" :aria-label="$t('Remove')" @click="remove(i)">
           <Icon name="fa6-solid:trash" size="12" />
         </button>
@@ -21,7 +21,7 @@
 
       <div class="grid gap-3 sm:grid-cols-5">
         <FormField class="sm:col-span-3" label="Destination" :name="`options.t_routes.${i}.target`" required>
-          <input v-model="r.target" class="input w-full font-mono" placeholder="127.0.0.1:51820" inputmode="url" autocomplete="off" :readonly="kindOf(r) === 'inbound'">
+          <input :value="displayTarget(r)" class="input w-full font-mono" placeholder="127.0.0.1:51820" inputmode="url" autocomplete="off" :readonly="kindOf(r) === 'inbound'" @input="r.target = ($event.target as HTMLInputElement).value">
         </FormField>
         <FormField class="sm:col-span-2" label="Network" :name="`options.t_routes.${i}.socket`" required>
           <select v-model="r.socket" class="select w-full">
@@ -43,9 +43,11 @@
         <FormField v-if="kindOf(r) === 'inbound'" label="Inbound" :name="`options.t_routes.${i}.inbound_id`" required>
           <select class="select w-full" :value="r.inbound_id ?? ''" @change="pickInbound(r, Number(($event.target as HTMLSelectElement).value))">
             <option value="" disabled>{{ $t('Pick an inbound') }}</option>
-            <option v-for="c in candidates" :key="c.id" :value="c.id">{{ c.remark || c.tag }} · {{ protocolLabels[c.protocol] ?? c.protocol }} :{{ c.port }}</option>
+            <optgroup v-for="g in candidateGroups" :key="g.node.id" :label="g.node.id === props.nodeId ? `${g.node.name} (${$t('this node')})` : g.node.name">
+              <option v-for="c in g.inbounds" :key="c.id" :value="c.id">{{ c.remark || c.tag }} · {{ protocolLabels[c.protocol] ?? c.protocol }} :{{ effectivePort(c) }}</option>
+            </optgroup>
           </select>
-          <p v-if="!candidates.length" class="text-warning mt-1 text-xs">{{ $t('There is no other inbound on this node to lead to yet.') }}</p>
+          <p v-if="!candidates.length" class="text-warning mt-1 text-xs">{{ $t('There is no other inbound to lead to yet.') }}</p>
         </FormField>
 
         <FormField v-if="kindOf(r) === 'custom'" label="Link" :name="`options.t_routes.${i}.url`" required>
@@ -108,7 +110,7 @@ import type { Inbound, PanelNode, TurnableRoute } from '~/types/api'
 type Kind = NonNullable<TurnableRoute['kind']>
 type Strategy = NonNullable<TurnableRoute['combine']>['strategy'] | ''
 
-// `nodeId` is the node this inbound runs on: a tunnel only reaches inbounds next to it
+// `nodeId` is the node this inbound runs on: same-node targets use loopback, other nodes use hostname:port
 const props = defineProps<{ nodeId?: number }>()
 const model = defineModel<TurnableRoute[]>({ required: true })
 const ctx = inject(formKey, null)
@@ -116,10 +118,70 @@ const ctx = inject(formKey, null)
 const { data: nodes } = useAsyncData('nodes', () => useApi<PanelNode[]>('/nodes'))
 const { data: inbounds } = useAsyncData('inbounds', () => useApi<Inbound[]>('/inbounds'))
 
-// inbounds on this node that a tunnel can lead to: not relays, not other tunnels, not behind an edge
-const candidates = computed(() => {
-  const daemons = new Set((nodes.value ?? []).find(n => n.id === props.nodeId)?.daemons.map(d => d.id) ?? [])
-  return (inbounds.value ?? []).filter(i => daemons.has(i.daemon_id) && !['forward', 'turnable', 'shadowtls'].includes(i.protocol) && !i.edge_daemon_id)
+const nodeByDaemon = computed(() => {
+  const m = new Map<number, PanelNode>()
+  for (const n of nodes.value ?? []) {
+    for (const d of n.daemons) m.set(d.id, n)
+  }
+  return m
+})
+
+function isLoopback(listen: string): boolean {
+  return listen === '127.0.0.1' || listen === '::1' || listen.startsWith('127.')
+}
+
+function formatHostPort(host: string, port: number): string {
+  return `${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${port}`
+}
+
+function effectivePort(target: Inbound): number {
+  const h = target.hosts.find(x => x.enabled && !x.bridge_inbound_id)
+  return h?.port || (isLoopback(target.listen) && h?.security === 'tls' ? 443 : target.port)
+}
+
+function targetOf(target: Inbound): string {
+  const port = effectivePort(target)
+  const targetNode = nodeByDaemon.value.get(target.daemon_id)
+  if (!targetNode || targetNode.id === props.nodeId) {
+    const host = !target.listen || ['0.0.0.0', '::'].includes(target.listen) || port !== target.port ? '127.0.0.1' : target.listen
+    return formatHostPort(host, port)
+  }
+  const h = target.hosts.find(x => x.enabled && !x.bridge_inbound_id)
+  return formatHostPort(h?.address || targetNode.address, port)
+}
+
+function displayTarget(r: TurnableRoute): string {
+  if (kindOf(r) === 'inbound' && r.inbound_id) {
+    const target = (inbounds.value ?? []).find(i => i.id === r.inbound_id)
+    if (target) return targetOf(target)
+  }
+  return r.target
+}
+
+// inbounds a tunnel can lead to: not relays, not other tunnels; same-node excludes edge, remote excludes unreachable loopback
+const candidates = computed(() => (inbounds.value ?? []).filter((i) => {
+  if (['forward', 'turnable', 'shadowtls'].includes(i.protocol)) return false
+  const n = nodeByDaemon.value.get(i.daemon_id)
+  if (!n) return false
+  if (n.id === props.nodeId) return !i.edge_daemon_id
+  if (isLoopback(i.listen) && !i.hosts.some(h => h.enabled && !h.bridge_inbound_id && h.address)) return false
+  return true
+}))
+
+// grouped by node with the current node first
+const candidateGroups = computed(() => {
+  const byNode = new Map<number, { node: PanelNode, inbounds: Inbound[] }>()
+  for (const c of candidates.value) {
+    const n = nodeByDaemon.value.get(c.daemon_id)!
+    const g = byNode.get(n.id) ?? { node: n, inbounds: [] }
+    g.inbounds.push(c)
+    byNode.set(n.id, g)
+  }
+  return [...byNode.values()].sort((a, b) => {
+    if (a.node.id === props.nodeId) return -1
+    if (b.node.id === props.nodeId) return 1
+    return a.node.sort - b.node.sort || a.node.id - b.node.id
+  })
 })
 
 const kindOf = (r: TurnableRoute): Kind => r.kind || 'external'
@@ -148,7 +210,7 @@ function pickInbound(r: TurnableRoute, id: number) {
     // the network follows what the inbound speaks
     const udp = ['hysteria2', 'tuic', 'wireguard'].includes(target.protocol) || target.transport?.type === 'kcp'
     r.socket = udp ? 'udp' : 'tcp'
-    r.target = `${!target.listen || ['0.0.0.0', '::'].includes(target.listen) ? '127.0.0.1' : target.listen}:${target.port}`
+    r.target = targetOf(target)
   }
 }
 const rootError = computed(() => ctx?.error('options.t_routes') ?? '')

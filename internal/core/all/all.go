@@ -8,5 +8,6 @@ import (
 	_ "frostbite/internal/core/singbox"
 	_ "frostbite/internal/core/trojan"
 	_ "frostbite/internal/core/turnable"
+	_ "frostbite/internal/core/wireguard"
 	_ "frostbite/internal/core/xray"
 )

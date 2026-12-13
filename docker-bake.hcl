@@ -25,6 +25,7 @@ target "image" {
       { name = "agent-turnable", context = ".", dockerfile = "Dockerfile.agent", target = "turnable" },
       { name = "agent-naive", context = ".", dockerfile = "Dockerfile.agent", target = "naive" },
       { name = "agent-trojan", context = ".", dockerfile = "Dockerfile.agent", target = "trojan" },
+      { name = "agent-wireguard", context = ".", dockerfile = "Dockerfile.agent", target = "wireguard" },
     ]
   }
   context    = img.context

@@ -2,7 +2,7 @@
 A VPN management panel built around the idea that servers and the panel should not care about each other.
 
 - **Panel** (Go + Postgres) holds users, nodes, inbounds, routing and subscriptions, and serves the web UI.
-- **Daemons** are one small binary per core (`agent-xray`, `agent-singbox`, `agent-mtproto`, `agent-turnable`, `agent-naive`, `agent-trojan`). They dial the panel, get their config pushed, and report usage back. Turning a daemon off pushes it an empty spec, so its core stops serving and frees its ports, and turning it back on starts the core again. A node can run any mix of them.
+- **Daemons** are one small binary per core (`agent-xray`, `agent-singbox`, `agent-mtproto`, `agent-turnable`, `agent-naive`, `agent-trojan`, `agent-wireguard`). They dial the panel, get their config pushed, and report usage back. Turning a daemon off pushes it an empty spec, so its core stops serving and frees its ports, and turning it back on starts the core again. A node can run any mix of them.
 - **Bridges** are first class. A *relay* forwards raw traffic to one of your inbounds. A *chain* is a full server whose traffic leaves through another of your servers, or any proxy from a share link.
 - **Frontend** is a server rendered Nuxt app (Tailwind + daisyUI) in its own container. It is the only thing that is published: it proxies `/api`, subscriptions, `/node` and the daemon websocket to the panel, which has no published port.
 - **Monitoring** is optional: the panel exposes Prometheus metrics and ships a Grafana dashboard.
@@ -42,7 +42,7 @@ The panel serves `/metrics` on its own port (`FROSTBITE_METRICS_ADDR`, `127.0.0.
 The dashboard is generated: edit `docker/grafana/build_dashboard.py` and run it to rewrite `docker/grafana/dashboards/frostbite.json`.
 
 ## What it does
-- **Cores:** Xray and sing-box daemons, an **mtproto** daemon (Telegram proxy with a secret per user, fake TLS disguise), a **turnable** daemon that hides tunnels in VK or VK Teams calls (several platforms and destinations per inbound, each open to the squads you pick), a **naive** daemon (NaiveProxy inside Caddy that sends everyone who is not a proxy user on to your real site, with the visitor's address passed on by PROXY protocol or a header), a **trojan** daemon (a native trojan server that, like upstream trojan, sends everyone who is not a user on to your real site, with PROXY protocol, HTTPS, server name, header and per-name, per-ALPN or per-path site controls), plus an **edge** daemon that shares one public port between them by TLS server name and sends everything else to a decoy. The naive, trojan and mtproto daemons send their traffic out through an embedded sing-box, so routing rules (geosite, geoip and sniffed protocols included), DNS servers (DoH, DoT and DoQ too) and proxy, chain and WARP outbounds work there the same way they do on the sing-box daemon.
+- **Cores:** Xray and sing-box daemons, an **mtproto** daemon (Telegram proxy with a secret per user, fake TLS disguise), a **turnable** daemon that hides tunnels in VK or VK Teams calls (several platforms and destinations per inbound, each open to the squads you pick), a **naive** daemon (NaiveProxy inside Caddy that sends everyone who is not a proxy user on to your real site, with the visitor's address passed on by PROXY protocol or a header), a **trojan** daemon (a native trojan server that, like upstream trojan, sends everyone who is not a user on to your real site, with PROXY protocol, HTTPS, server name, header and per-name, per-ALPN or per-path site controls), a **wireguard** daemon (native userspace WireGuard with embedded sing-box for routing and statistics), plus an **edge** daemon that shares one public port between them by TLS server name and sends everything else to a decoy. The naive, trojan, wireguard and mtproto daemons send their traffic out through an embedded sing-box, so routing rules (geosite, geoip and sniffed protocols included), DNS servers (DoH, DoT and DoQ too) and proxy, chain and WARP outbounds work there the same way they do on the sing-box daemon.
 - **Protocols:** VLESS (Reality, XHTTP, WS, gRPC, HTTPUpgrade), VMess, Trojan, Shadowsocks 2022, Hysteria2, TUIC, AnyTLS, Naive, SOCKS/HTTP and WireGuard.
 - **Behind your own web server:** the *VLESS + XHTTP behind Caddy* recipe listens on loopback without TLS, and its host tells clients to use TLS on your domain, so the node needs no certificate. Any plaintext inbound can do this through the host's *Client security* setting.
 - **Bridges:** relays and chains, with a map of how your servers connect.
@@ -80,7 +80,7 @@ In destination names and links, plain placeholders describe the Turnable inbound
 
 ## Layout
 ```
-cmd/panel, cmd/agent-xray, cmd/agent-singbox, cmd/agent-mtproto, cmd/agent-turnable, cmd/agent-naive, cmd/agent-trojan
+cmd/panel, cmd/agent-xray, cmd/agent-singbox, cmd/agent-mtproto, cmd/agent-turnable, cmd/agent-naive, cmd/agent-trojan, cmd/agent-wireguard
 internal/spec      the core-agnostic description of what a daemon runs
 internal/core      renderers: spec -> native xray / sing-box config, behind a registry
 internal/compose   database state -> one spec per daemon (squads, bridges, system users)

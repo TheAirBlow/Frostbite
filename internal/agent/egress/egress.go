@@ -38,6 +38,7 @@ type Egress struct {
 	sink    func(level, msg string)
 	logPath string   // where sing-box writes its log, see New
 	logPipe *os.File // the write end behind logPath, kept open for every instance to come
+	tracker adapter.ConnectionTracker
 
 	mu    sync.Mutex
 	raw   []byte             // the config asked for
@@ -66,6 +67,14 @@ func New(sink func(level, msg string)) *Egress {
 		go forward(r, sink)
 	}
 	return e
+}
+
+// SetTracker registers a connection tracker that sing-box calls for every routed connection.
+// Call before Apply so every instance created afterwards attaches it.
+func (e *Egress) SetTracker(t adapter.ConnectionTracker) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tracker = t
 }
 
 // forward reads log lines such as "WARN dns: ..." and hands them to sink.
@@ -176,6 +185,9 @@ func (e *Egress) build(raw []byte) (_ *instance, again bool, err error) {
 	if err != nil {
 		cancel()
 		return nil, false, fmt.Errorf("sing-box rejected the egress config: %w", err)
+	}
+	if e.tracker != nil {
+		b.Router().AppendTracker(e.tracker)
 	}
 	if err := b.Start(); err != nil {
 		_ = b.Close()

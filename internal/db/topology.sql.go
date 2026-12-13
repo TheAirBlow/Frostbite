@@ -13,14 +13,15 @@ import (
 )
 
 const createHost = `-- name: CreateHost :one
-INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security
+INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, turnable_remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark
 `
 
 type CreateHostParams struct {
 	InboundID       int64      `db:"inbound_id" json:"inbound_id"`
 	BridgeInboundID *int64     `db:"bridge_inbound_id" json:"bridge_inbound_id"`
 	Remark          string     `db:"remark" json:"remark"`
+	TurnableRemark  string     `db:"turnable_remark" json:"turnable_remark"`
 	Address         string     `db:"address" json:"address"`
 	Port            *int32     `db:"port" json:"port"`
 	Sni             string     `db:"sni" json:"sni"`
@@ -41,6 +42,7 @@ func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (Host, e
 		arg.InboundID,
 		arg.BridgeInboundID,
 		arg.Remark,
+		arg.TurnableRemark,
 		arg.Address,
 		arg.Port,
 		arg.Sni,
@@ -75,13 +77,14 @@ func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (Host, e
 		&i.Sort,
 		&i.CreatedAt,
 		&i.Security,
+		&i.TurnableRemark,
 	)
 	return i, err
 }
 
 const createInbound = `-- name: CreateInbound :one
-INSERT INTO inbounds (daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, edge_daemon_id, edge_sni)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni
+INSERT INTO inbounds (daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, hidden, system, sort, edge_daemon_id, edge_sni)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni, hidden
 `
 
 type CreateInboundParams struct {
@@ -98,6 +101,7 @@ type CreateInboundParams struct {
 	Forward      *spec.Forward   `db:"forward" json:"forward"`
 	RawPatch     json.RawMessage `db:"raw_patch" json:"raw_patch"`
 	Enabled      bool            `db:"enabled" json:"enabled"`
+	Hidden       bool            `db:"hidden" json:"hidden"`
 	System       bool            `db:"system" json:"system"`
 	Sort         int32           `db:"sort" json:"sort"`
 	EdgeDaemonID *int64          `db:"edge_daemon_id" json:"edge_daemon_id"`
@@ -119,6 +123,7 @@ func (q *Queries) CreateInbound(ctx context.Context, arg CreateInboundParams) (I
 		arg.Forward,
 		arg.RawPatch,
 		arg.Enabled,
+		arg.Hidden,
 		arg.System,
 		arg.Sort,
 		arg.EdgeDaemonID,
@@ -145,6 +150,7 @@ func (q *Queries) CreateInbound(ctx context.Context, arg CreateInboundParams) (I
 		&i.CreatedAt,
 		&i.EdgeDaemonID,
 		&i.EdgeSni,
+		&i.Hidden,
 	)
 	return i, err
 }
@@ -275,7 +281,7 @@ func (q *Queries) DeleteRule(ctx context.Context, id int64) (int64, error) {
 }
 
 const getHost = `-- name: GetHost :one
-SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security FROM hosts WHERE id = $1
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark FROM hosts WHERE id = $1
 `
 
 func (q *Queries) GetHost(ctx context.Context, id int64) (Host, error) {
@@ -300,12 +306,13 @@ func (q *Queries) GetHost(ctx context.Context, id int64) (Host, error) {
 		&i.Sort,
 		&i.CreatedAt,
 		&i.Security,
+		&i.TurnableRemark,
 	)
 	return i, err
 }
 
 const getInbound = `-- name: GetInbound :one
-SELECT id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni FROM inbounds WHERE id = $1
+SELECT id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni, hidden FROM inbounds WHERE id = $1
 `
 
 func (q *Queries) GetInbound(ctx context.Context, id int64) (Inbound, error) {
@@ -331,6 +338,7 @@ func (q *Queries) GetInbound(ctx context.Context, id int64) (Inbound, error) {
 		&i.CreatedAt,
 		&i.EdgeDaemonID,
 		&i.EdgeSni,
+		&i.Hidden,
 	)
 	return i, err
 }
@@ -376,7 +384,7 @@ func (q *Queries) GetRule(ctx context.Context, id int64) (Rule, error) {
 }
 
 const listHosts = `-- name: ListHosts :many
-SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security FROM hosts ORDER BY inbound_id, sort, id
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark FROM hosts ORDER BY inbound_id, sort, id
 `
 
 func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
@@ -407,6 +415,51 @@ func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
 			&i.Sort,
 			&i.CreatedAt,
 			&i.Security,
+			&i.TurnableRemark,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHostsByInbound = `-- name: ListHostsByInbound :many
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark FROM hosts WHERE inbound_id = $1 ORDER BY sort, id
+`
+
+func (q *Queries) ListHostsByInbound(ctx context.Context, inboundID int64) ([]Host, error) {
+	rows, err := q.db.Query(ctx, listHostsByInbound, inboundID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Host
+	for rows.Next() {
+		var i Host
+		if err := rows.Scan(
+			&i.ID,
+			&i.InboundID,
+			&i.BridgeInboundID,
+			&i.Remark,
+			&i.Address,
+			&i.Port,
+			&i.Sni,
+			&i.Host,
+			&i.Path,
+			&i.Alpn,
+			&i.Fingerprint,
+			&i.Insecure,
+			&i.Mux,
+			&i.Fragment,
+			&i.Enabled,
+			&i.Sort,
+			&i.CreatedAt,
+			&i.Security,
+			&i.TurnableRemark,
 		); err != nil {
 			return nil, err
 		}
@@ -419,7 +472,7 @@ func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
 }
 
 const listInbounds = `-- name: ListInbounds :many
-SELECT id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni FROM inbounds ORDER BY daemon_id, sort, id
+SELECT id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni, hidden FROM inbounds ORDER BY daemon_id, sort, id
 `
 
 func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
@@ -451,6 +504,7 @@ func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
 			&i.CreatedAt,
 			&i.EdgeDaemonID,
 			&i.EdgeSni,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -463,7 +517,7 @@ func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
 }
 
 const listInboundsByDaemon = `-- name: ListInboundsByDaemon :many
-SELECT id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni FROM inbounds WHERE daemon_id = $1 ORDER BY sort, id
+SELECT id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni, hidden FROM inbounds WHERE daemon_id = $1 ORDER BY sort, id
 `
 
 func (q *Queries) ListInboundsByDaemon(ctx context.Context, daemonID int64) ([]Inbound, error) {
@@ -495,6 +549,7 @@ func (q *Queries) ListInboundsByDaemon(ctx context.Context, daemonID int64) ([]I
 			&i.CreatedAt,
 			&i.EdgeDaemonID,
 			&i.EdgeSni,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -573,33 +628,35 @@ func (q *Queries) ListRules(ctx context.Context) ([]Rule, error) {
 }
 
 const updateHost = `-- name: UpdateHost :one
-UPDATE hosts SET remark = $2, address = $3, port = $4, sni = $5, host = $6, path = $7, alpn = $8, fingerprint = $9,
-    insecure = $10, mux = $11, fragment = $12, enabled = $13, sort = $14, security = $15
-WHERE id = $1 RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security
+UPDATE hosts SET remark = $2, turnable_remark = $3, address = $4, port = $5, sni = $6, host = $7, path = $8, alpn = $9, fingerprint = $10,
+    insecure = $11, mux = $12, fragment = $13, enabled = $14, sort = $15, security = $16
+WHERE id = $1 RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark
 `
 
 type UpdateHostParams struct {
-	ID          int64      `db:"id" json:"id"`
-	Remark      string     `db:"remark" json:"remark"`
-	Address     string     `db:"address" json:"address"`
-	Port        *int32     `db:"port" json:"port"`
-	Sni         string     `db:"sni" json:"sni"`
-	Host        string     `db:"host" json:"host"`
-	Path        string     `db:"path" json:"path"`
-	Alpn        []string   `db:"alpn" json:"alpn"`
-	Fingerprint string     `db:"fingerprint" json:"fingerprint"`
-	Insecure    bool       `db:"insecure" json:"insecure"`
-	Mux         *spec.Mux  `db:"mux" json:"mux"`
-	Fragment    *spec.Frag `db:"fragment" json:"fragment"`
-	Enabled     bool       `db:"enabled" json:"enabled"`
-	Sort        int32      `db:"sort" json:"sort"`
-	Security    string     `db:"security" json:"security"`
+	ID             int64      `db:"id" json:"id"`
+	Remark         string     `db:"remark" json:"remark"`
+	TurnableRemark string     `db:"turnable_remark" json:"turnable_remark"`
+	Address        string     `db:"address" json:"address"`
+	Port           *int32     `db:"port" json:"port"`
+	Sni            string     `db:"sni" json:"sni"`
+	Host           string     `db:"host" json:"host"`
+	Path           string     `db:"path" json:"path"`
+	Alpn           []string   `db:"alpn" json:"alpn"`
+	Fingerprint    string     `db:"fingerprint" json:"fingerprint"`
+	Insecure       bool       `db:"insecure" json:"insecure"`
+	Mux            *spec.Mux  `db:"mux" json:"mux"`
+	Fragment       *spec.Frag `db:"fragment" json:"fragment"`
+	Enabled        bool       `db:"enabled" json:"enabled"`
+	Sort           int32      `db:"sort" json:"sort"`
+	Security       string     `db:"security" json:"security"`
 }
 
 func (q *Queries) UpdateHost(ctx context.Context, arg UpdateHostParams) (Host, error) {
 	row := q.db.QueryRow(ctx, updateHost,
 		arg.ID,
 		arg.Remark,
+		arg.TurnableRemark,
 		arg.Address,
 		arg.Port,
 		arg.Sni,
@@ -634,14 +691,15 @@ func (q *Queries) UpdateHost(ctx context.Context, arg UpdateHostParams) (Host, e
 		&i.Sort,
 		&i.CreatedAt,
 		&i.Security,
+		&i.TurnableRemark,
 	)
 	return i, err
 }
 
 const updateInbound = `-- name: UpdateInbound :one
 UPDATE inbounds SET tag = $2, remark = $3, protocol = $4, listen = $5, port = $6, transport = $7, security = $8,
-    options = $9, sniffing = $10, forward = $11, raw_patch = $12, enabled = $13, sort = $14, edge_daemon_id = $15, edge_sni = $16
-WHERE id = $1 RETURNING id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni
+    options = $9, sniffing = $10, forward = $11, raw_patch = $12, enabled = $13, hidden = $14, sort = $15, edge_daemon_id = $16, edge_sni = $17
+WHERE id = $1 RETURNING id, daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, created_at, edge_daemon_id, edge_sni, hidden
 `
 
 type UpdateInboundParams struct {
@@ -658,6 +716,7 @@ type UpdateInboundParams struct {
 	Forward      *spec.Forward   `db:"forward" json:"forward"`
 	RawPatch     json.RawMessage `db:"raw_patch" json:"raw_patch"`
 	Enabled      bool            `db:"enabled" json:"enabled"`
+	Hidden       bool            `db:"hidden" json:"hidden"`
 	Sort         int32           `db:"sort" json:"sort"`
 	EdgeDaemonID *int64          `db:"edge_daemon_id" json:"edge_daemon_id"`
 	EdgeSni      []string        `db:"edge_sni" json:"edge_sni"`
@@ -678,6 +737,7 @@ func (q *Queries) UpdateInbound(ctx context.Context, arg UpdateInboundParams) (I
 		arg.Forward,
 		arg.RawPatch,
 		arg.Enabled,
+		arg.Hidden,
 		arg.Sort,
 		arg.EdgeDaemonID,
 		arg.EdgeSni,
@@ -703,6 +763,7 @@ func (q *Queries) UpdateInbound(ctx context.Context, arg UpdateInboundParams) (I
 		&i.CreatedAt,
 		&i.EdgeDaemonID,
 		&i.EdgeSni,
+		&i.Hidden,
 	)
 	return i, err
 }

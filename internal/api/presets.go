@@ -163,7 +163,7 @@ var presets = []preset{
 		Params: []presetParam{
 			pPort("56000"),
 			{Key: "platform", Label: "Call platform", Default: spec.TurnableVKTeams, Kind: "string", Options: []string{spec.TurnableVKTeams, spec.TurnableVK}, Labels: []string{"VK Teams", "VK"}},
-			{Key: "target", Label: "Destination", Hint: "Where the tunnel leads, as ip:port", Default: "127.0.0.1:51820", Kind: "string"},
+			{Key: "target", Label: "Destination", Hint: "Where the tunnel leads, as host:port", Default: "127.0.0.1:51820", Kind: "string"},
 			{Key: "socket", Label: "Network", Hint: "What the destination speaks", Default: "udp", Kind: "string", Options: []string{"udp", "tcp"}},
 		},
 		build: func(p presetValues, req *inboundRequest) error {
@@ -332,7 +332,7 @@ var presets = []preset{
 		},
 	},
 	{
-		ID: "wireguard", Label: "WireGuard", Group: "UDP / QUIC", Cores: []string{"singbox"},
+		ID: "wireguard", Label: "WireGuard", Group: "UDP / QUIC", Cores: []string{"singbox", "wireguard"},
 		Description: "Plain WireGuard for apps and routers. Every user gets a key and an address of their own.",
 		Params:      []presetParam{pPort("51820"), {Key: "subnet", Label: "Tunnel subnet", Hint: "Users get one address each from it", Default: "10.8.0.0/16", Kind: "string"}, {Key: "dns", Label: "DNS for clients", Default: "1.1.1.1", Kind: "string"}},
 		build: func(p presetValues, req *inboundRequest) error {

@@ -11,6 +11,7 @@ import (
 
 	tconfig "github.com/theairblow/turnable/pkg/config"
 	"github.com/theairblow/turnable/pkg/config/providers"
+	"github.com/theairblow/turnable/pkg/engine"
 	_ "github.com/theairblow/turnable/pkg/init" // registers platforms and cloaks
 
 	"frostbite/internal/spec"
@@ -130,6 +131,97 @@ func ClientLink(in spec.Inbound, u spec.User, routeIDs ...string) (link, name st
 	}
 	link, err = cfg.ToURL()
 	return link, cfg.Name, err
+}
+
+// MTULayer is one protocol layer's per-packet overhead in bytes.
+type MTULayer struct {
+	Name     string `json:"name"`
+	Overhead int    `json:"overhead"`
+}
+
+// MTUPlatform is the MTU breakdown for one Turnable data platform.
+type MTUPlatform struct {
+	ID        string     `json:"id"`
+	Platform  string     `json:"platform"`
+	LinkMTU   int        `json:"link_mtu"`
+	Layers    []MTULayer `json:"layers"`
+	Datagram  int        `json:"datagram"`  // max UDP payload Turnable carries without fragmentation/drops
+	WireGuard int        `json:"wireguard"` // recommended WireGuard interface MTU (datagram - 32)
+}
+
+// MTUResult summarizes the safe UDP/WireGuard MTUs across all configured data platforms.
+type MTUResult struct {
+	LinkMTU      int           `json:"link_mtu"`
+	MinDatagram  int           `json:"min_datagram"`
+	MinWireGuard int           `json:"min_wireguard"`
+	Platforms    []MTUPlatform `json:"platforms"`
+}
+
+// CalculateMTU computes the per-platform and overall safe UDP and WireGuard MTUs for a Turnable server config.
+func CalculateMTU(o spec.Options, linkMTU int) (MTUResult, error) {
+	if linkMTU <= 0 {
+		linkMTU = 1500
+	}
+	if linkMTU < 576 || linkMTU > 65535 {
+		return MTUResult{}, fmt.Errorf("link MTU must be between 576 and 65535")
+	}
+	o = o.TurnableDefaults()
+
+	var entries []struct {
+		id    string
+		plat  string
+		entry *tconfig.PlatformEntry
+	}
+	for _, p := range o.TPlatforms {
+		if p.SignalingOnly {
+			continue
+		}
+		sections := tconfig.Sections{"turn": raw(tconfig.TurnSection{Peers: p.Peers})}
+		if p.Platform == spec.TurnableVK {
+			sections[spec.TurnableVK] = raw(map[string]string{"type": "turn"})
+		}
+		e := tconfig.PlatformEntry{
+			Platform: p.Platform, Name: p.ID, Priority: p.Priority, Sections: sections,
+		}
+		entries = append(entries, struct {
+			id    string
+			plat  string
+			entry *tconfig.PlatformEntry
+		}{id: p.ID, plat: p.Platform, entry: &e})
+	}
+	if len(entries) == 0 {
+		entries = append(entries, struct {
+			id    string
+			plat  string
+			entry *tconfig.PlatformEntry
+		}{id: "default", plat: "turn", entry: nil})
+	}
+
+	res := MTUResult{LinkMTU: linkMTU}
+	for i, item := range entries {
+		rep, err := engine.ComputeMTU(tconfig.TypeRelay, item.entry, o.TCloak, linkMTU)
+		if err != nil {
+			return MTUResult{}, fmt.Errorf("platform %s: %w", item.id, err)
+		}
+		layers := make([]MTULayer, len(rep.Layers))
+		for j, l := range rep.Layers {
+			layers[j] = MTULayer{Name: l.Name, Overhead: l.Overhead}
+		}
+		wg := max(rep.Datagram-engine.WireGuardOverhead, 0)
+		res.Platforms = append(res.Platforms, MTUPlatform{
+			ID:        item.id,
+			Platform:  item.plat,
+			LinkMTU:   rep.LinkMTU,
+			Layers:    layers,
+			Datagram:  rep.Datagram,
+			WireGuard: wg,
+		})
+		if i == 0 || rep.Datagram < res.MinDatagram {
+			res.MinDatagram = rep.Datagram
+			res.MinWireGuard = wg
+		}
+	}
+	return res, nil
 }
 
 // raw encodes a value that cannot fail to encode.

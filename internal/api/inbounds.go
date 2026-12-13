@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -83,6 +84,7 @@ type inboundRequest struct {
 	Forward   *spec.Forward   `json:"forward"`
 	RawPatch  json.RawMessage `json:"raw_patch"`
 	Enabled   *bool           `json:"enabled"`
+	Hidden    bool            `json:"hidden"`
 	Sort      int32           `json:"sort"`
 	EdgeID    *int64          `json:"edge_daemon_id"`
 	EdgeSNI   []string        `json:"edge_sni"`
@@ -134,17 +136,31 @@ func (s *Server) resolveTurnable(ctx context.Context, req *inboundRequest) (verr
 		switch {
 		case target.Protocol == spec.ProtoForward || target.Protocol == spec.ProtoTurnable || target.Protocol == spec.ProtoShadowTLS:
 			return spec.Invalid(at, "a tunnel can't lead to a %s inbound", target.Protocol), nil
-		case target.EdgeDaemonID != nil:
-			return spec.Invalid(at, "that inbound sits behind an edge daemon and expects its PROXY header, pick one with its own port"), nil
 		}
 		td, gerr := s.Queries.GetDaemon(ctx, target.DaemonID)
 		if gerr != nil {
 			return nil, gerr
 		}
-		if td.NodeID != d.NodeID {
-			return spec.Invalid(at, "that inbound runs on another server, and the tunnel only reaches this one"), nil
+		sameNode := td.NodeID == d.NodeID
+		if sameNode && target.EdgeDaemonID != nil {
+			return spec.Invalid(at, "that inbound sits behind an edge daemon and expects its PROXY header, pick one with its own port"), nil
 		}
-		routes[i].Target = compose.LoopbackTarget(target)
+		targetNode, gerr := s.Queries.GetNode(ctx, td.NodeID)
+		if gerr != nil {
+			return nil, gerr
+		}
+		targetHosts, gerr := s.Queries.ListHostsByInbound(ctx, target.ID)
+		if gerr != nil {
+			return nil, gerr
+		}
+		if !sameNode && (spec.Inbound{Listen: target.Listen}).IsLoopback() && !slices.ContainsFunc(targetHosts, func(h db.Host) bool { return h.Enabled && h.BridgeInboundID == nil && h.Address != "" }) {
+			return spec.Invalid(at, "that inbound only listens on loopback on its server, add a host for the proxy in front of it"), nil
+		}
+		resolved := compose.InboundTarget(sameNode, target, targetHosts, targetNode)
+		if host, _, _ := net.SplitHostPort(resolved); host == "" {
+			return spec.Invalid(at, "the server running that inbound has no address"), nil
+		}
+		routes[i].Target = resolved
 	}
 	req.Options.TRoutes = routes
 	return nil, nil
@@ -257,7 +273,7 @@ func (s *Server) insertInbound(ctx context.Context, req inboundRequest) (db.Inbo
 	return s.Queries.CreateInbound(ctx, db.CreateInboundParams{
 		DaemonID: req.DaemonID, Tag: strings.TrimSpace(req.Tag), Remark: req.Remark, Protocol: req.Protocol, Listen: req.Listen,
 		Port: req.Port, Transport: req.Transport, Security: req.Security, Options: req.Options, Sniffing: req.Sniffing,
-		Forward: req.Forward, RawPatch: nilIfEmpty(req.RawPatch), Enabled: req.Enabled == nil || *req.Enabled, System: req.Protocol == spec.ProtoForward,
+		Forward: req.Forward, RawPatch: nilIfEmpty(req.RawPatch), Enabled: req.Enabled == nil || *req.Enabled, Hidden: req.Hidden, System: req.Protocol == spec.ProtoForward,
 		Sort: req.Sort, EdgeDaemonID: req.EdgeID, EdgeSni: orEmpty(req.EdgeSNI),
 	})
 }
@@ -326,7 +342,7 @@ func (s *Server) updateInbound(w http.ResponseWriter, r *http.Request) {
 	in, err := s.Queries.UpdateInbound(r.Context(), db.UpdateInboundParams{
 		ID: id, Tag: strings.TrimSpace(req.Tag), Remark: req.Remark, Protocol: req.Protocol, Listen: req.Listen, Port: req.Port,
 		Transport: req.Transport, Security: req.Security, Options: req.Options, Sniffing: req.Sniffing, Forward: req.Forward,
-		RawPatch: nilIfEmpty(req.RawPatch), Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort,
+		RawPatch: nilIfEmpty(req.RawPatch), Enabled: req.Enabled == nil || *req.Enabled, Hidden: req.Hidden, Sort: req.Sort,
 		EdgeDaemonID: req.EdgeID, EdgeSni: orEmpty(req.EdgeSNI),
 	})
 	if err != nil {
@@ -369,9 +385,10 @@ func (s *Server) deleteInbound(w http.ResponseWriter, r *http.Request) {
 
 // hostRequest is the JSON body for creating or editing a host.
 type hostRequest struct {
-	InboundID   int64      `json:"inbound_id"`
-	Remark      string     `json:"remark"`
-	Address     string     `json:"address"`
+	InboundID      int64      `json:"inbound_id"`
+	Remark         string     `json:"remark"`
+	TurnableRemark string     `json:"turnable_remark"`
+	Address        string     `json:"address"`
 	Port        *int32     `json:"port"`
 	SNI         string     `json:"sni"`
 	Host        string     `json:"host"`
@@ -403,6 +420,11 @@ func (h *hostRequest) clean() error {
 	if err := spec.CheckPlaceholders(h.Remark, spec.RemarkPlaceholders); err != nil {
 		return spec.Invalid("remark", "%s", err)
 	}
+	if h.TurnableRemark != "" {
+		if err := spec.CheckPlaceholders(h.TurnableRemark, spec.RemarkPlaceholders); err != nil {
+			return spec.Invalid("turnable_remark", "%s", err)
+		}
+	}
 	if f := h.Fragment; f != nil && f.Enabled {
 		for field, v := range map[string]string{"fragment.length": f.Length, "fragment.interval": f.Interval} {
 			if v != "" && !rangeText.MatchString(v) {
@@ -429,8 +451,24 @@ func (s *Server) createHost(w http.ResponseWriter, r *http.Request) {
 		badInput(w, err)
 		return
 	}
+	in, err := s.Queries.GetInbound(r.Context(), req.InboundID)
+	if err != nil {
+		dbError(w, err)
+		return
+	}
+	if in.Protocol == spec.ProtoTurnable {
+		existing, err := s.Queries.ListHostsByInbound(r.Context(), req.InboundID)
+		if err != nil {
+			internalError(w, err)
+			return
+		}
+		if len(existing) > 0 {
+			badInput(w, spec.Invalid("inbound_id", "a Turnable inbound can only have one host"))
+			return
+		}
+	}
 	h, err := s.Queries.CreateHost(r.Context(), db.CreateHostParams{
-		InboundID: req.InboundID, Remark: req.Remark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host,
+		InboundID: req.InboundID, Remark: req.Remark, TurnableRemark: req.TurnableRemark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host,
 		Path: req.Path, Alpn: orEmpty(req.ALPN), Fingerprint: req.Fingerprint, Insecure: req.Insecure, Mux: req.Mux,
 		Fragment: req.Fragment, Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort, Security: req.Security,
 	})
@@ -465,7 +503,7 @@ func (s *Server) updateHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h, err := s.Queries.UpdateHost(r.Context(), db.UpdateHostParams{
-		ID: id, Remark: req.Remark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host, Path: req.Path,
+		ID: id, Remark: req.Remark, TurnableRemark: req.TurnableRemark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host, Path: req.Path,
 		Alpn: orEmpty(req.ALPN), Fingerprint: req.Fingerprint, Insecure: req.Insecure, Mux: req.Mux, Fragment: req.Fragment,
 		Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort, Security: req.Security,
 	})

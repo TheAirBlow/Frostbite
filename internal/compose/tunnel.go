@@ -24,7 +24,7 @@ func (t *Topology) tunnelHost(inboundID int64) db.Host {
 	return h
 }
 
-// tunnelEndpoint is how one user reaches a Turnable inbound.
+// tunnelEndpoint is how one user reaches a Turnable inbound, using the host's VPN app remark.
 func (t *Topology) tunnelEndpoint(in db.Inbound, u db.User) share.Endpoint {
 	node := t.Nodes[t.Daemons[in.DaemonID].NodeID]
 	return share.Endpoint{
@@ -33,10 +33,23 @@ func (t *Topology) tunnelEndpoint(in db.Inbound, u db.User) share.Endpoint {
 	}
 }
 
+// turnableEndpoint is tunnelEndpoint with the Turnable-specific remark applied when set.
+func (t *Topology) turnableEndpoint(in db.Inbound, u db.User) share.Endpoint {
+	h := t.tunnelHost(in.ID)
+	if h.TurnableRemark != "" {
+		h.Remark = h.TurnableRemark
+	}
+	node := t.Nodes[t.Daemons[in.DaemonID].NodeID]
+	return share.Endpoint{
+		Inbound: specInbound(in), Host: HostOf(h),
+		NodeAddress: node.Address, NodeName: node.Name, Country: node.Country, Username: u.Username,
+	}
+}
+
 // tunnelInbound is a Turnable inbound with its defaults, destinations and gateway resolved against the topology.
 func (t *Topology) tunnelInbound(in db.Inbound) spec.Inbound {
 	si := specInbound(in)
-	si.Options = t.ResolveRoutes(si.Options.TurnableDefaults())
+	si.Options = t.ResolveRoutes(t.Daemons[in.DaemonID].NodeID, si.Options.TurnableDefaults())
 
 	host, port := t.tunnelEndpoint(in, db.User{}).Address()
 	if gw := si.Options.TGateway; gw != "" {
@@ -66,13 +79,25 @@ func inSquads(restricted, userSquads []int64) bool {
 	return len(restricted) == 0 || slices.ContainsFunc(restricted, func(id int64) bool { return slices.Contains(userSquads, id) })
 }
 
+// routeName renders a Turnable destination's display name from its placeholders.
+func routeName(vars spec.Placeholders, r spec.TurnableRouteSpec, several bool, fallback string) string {
+	tpl := r.Name
+	if tpl == "" {
+		tpl = "{remark}"
+		if several {
+			tpl = "{remark} {route}"
+		}
+	}
+	return firstNonEmpty(vars.Expand(tpl), fallback)
+}
+
 // grant works out what a user may use on a Turnable inbound and what their apps call it, nil when that is nothing.
 func (t *Topology) grant(in db.Inbound, si spec.Inbound, u db.User, squadIDs []int64) *spec.TunnelGrant {
 	allowed := t.allowedInbounds(squadIDs)
 	if !allowed[in.ID] {
 		return nil
 	}
-	ep := t.tunnelEndpoint(in, u)
+	ep := t.turnableEndpoint(in, u)
 	user := UserFor(si, u)
 
 	var routes []spec.TurnableRouteSpec
@@ -103,14 +128,7 @@ func (t *Topology) grant(in db.Inbound, si spec.Inbound, u db.User, squadIDs []i
 	g := &spec.TunnelGrant{Routes: map[string]spec.TunnelName{}, Platforms: platforms}
 	for i, r := range routes {
 		vars := t.routePlaceholders(ep, user, r)
-		tpl := r.Name
-		if tpl == "" {
-			tpl = "{remark}"
-			if several {
-				tpl = "{remark} {route}"
-			}
-		}
-		name := spec.TunnelName{Name: firstNonEmpty(vars.Expand(tpl), in.Tag)}
+		name := spec.TunnelName{Name: routeName(vars, r, several, in.Tag)}
 		switch c := r.Combine; {
 		case c != nil:
 			name.Strategy = firstNonEmpty(c.Strategy, spec.CombineConcat)

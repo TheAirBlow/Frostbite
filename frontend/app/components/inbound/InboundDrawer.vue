@@ -28,6 +28,7 @@
         </FormField>
         <p v-if="form.edge_daemon_id && daemon?.kind === 'singbox'" class="text-warning -mt-1 text-xs">{{ $t('sing-box ignores the PROXY header, so IP limits will not work here.') }}</p>
         <ToggleRow v-model="form.enabled" label="Enabled" hint="A disabled inbound stops listening and leaves subscriptions." />
+        <ToggleRow v-if="form.protocol !== 'forward'" v-model="form.hidden" label="Hidden from subscriptions" hint="Keeps the inbound running for internal targets such as Turnable, without listing it directly in subscriptions." />
         <Advanced>
           <div class="grid gap-3 sm:grid-cols-2">
             <FormField label="Listen address" name="listen" hint="Empty listens on every address."><input v-model="form.listen" class="input w-full font-mono" placeholder="0.0.0.0" autocomplete="off"></FormField>
@@ -166,9 +167,47 @@
           </ConfirmButton>
         </template>
 
-        <ConfirmButton v-if="['turnable', 'wireguard'].includes(form.protocol)" type="button" class="btn btn-sm self-start" confirm-label="Clients must update their link" @confirmed="newServerKeys">
-          <Icon name="fa6-solid:key" size="12" /> {{ $t('Generate new key pair') }}
-        </ConfirmButton>
+        <div v-if="['turnable', 'wireguard'].includes(form.protocol)" class="flex flex-wrap items-center gap-2">
+          <ConfirmButton type="button" class="btn btn-sm" confirm-label="Clients must update their link" @confirmed="newServerKeys">
+            <Icon name="fa6-solid:key" size="12" /> {{ $t('Generate new key pair') }}
+          </ConfirmButton>
+          <button v-if="form.protocol === 'turnable'" type="button" class="btn btn-sm" :disabled="mtuLoading" @click="calcTurnableMTU">
+            <span v-if="mtuLoading" class="loading loading-spinner loading-xs" /><Icon v-else name="fa6-solid:calculator" size="12" /> {{ $t('Calculate MTU') }}
+          </button>
+        </div>
+
+        <section v-if="form.protocol === 'turnable' && (mtuResult || mtuError)" class="surface flex flex-col gap-3 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-base-content/70 text-xs font-semibold tracking-wide uppercase">{{ $t('Recommended UDP MTU') }}</h4>
+            <div class="flex items-center gap-2">
+              <label class="text-base-content/60 text-xs">{{ $t('Link MTU') }}</label>
+              <input v-model.number="mtuLink" type="number" min="576" max="65535" class="input input-xs w-20 font-mono" @change="calcTurnableMTU">
+              <button type="button" class="btn btn-xs btn-ghost" @click="mtuResult = null; mtuError = ''"><Icon name="fa6-solid:xmark" size="11" /></button>
+            </div>
+          </div>
+          <p v-if="mtuError" class="text-error text-xs">{{ mtuError }}</p>
+          <template v-else-if="mtuResult">
+            <div class="grid gap-2 sm:grid-cols-2">
+              <div class="bg-base-100 border-line rounded-lg border px-3 py-2">
+                <p class="text-base-content/60 text-xs">{{ $t('Max UDP datagram (QUIC / Hysteria2 / TUIC)') }}</p>
+                <p class="font-mono text-lg font-semibold">{{ mtuResult.min_datagram }} <span class="text-base-content/50 text-xs font-normal">bytes</span></p>
+              </div>
+              <div class="bg-base-100 border-line rounded-lg border px-3 py-2">
+                <p class="text-base-content/60 text-xs">{{ $t('WireGuard MTU') }}</p>
+                <p class="font-mono text-lg font-semibold">{{ mtuResult.min_wireguard }} <span class="text-base-content/50 text-xs font-normal">bytes</span></p>
+              </div>
+            </div>
+            <div v-for="p in mtuResult.platforms" :key="p.id" class="border-line flex flex-col gap-1 border-t pt-2 text-xs">
+              <div class="flex items-center justify-between font-medium">
+                <span class="font-mono">{{ p.id }} <span class="text-base-content/50 font-sans">({{ p.platform }})</span></span>
+                <span class="font-mono">UDP {{ p.datagram }} · WG {{ p.wireguard }}</span>
+              </div>
+              <p class="text-base-content/50 font-mono">
+                {{ p.link_mtu }} − {{ p.layers.map(l => `${l.name} ${l.overhead}`).join(' − ') }} = {{ p.datagram }}
+              </p>
+            </div>
+          </template>
+        </section>
 
         <template v-if="form.protocol === 'shadowsocks' && String(form.options.method ?? '').startsWith('2022-')">
           <button type="button" class="btn btn-sm self-start" @click="newSsKey"><Icon name="fa6-solid:key" size="12" /> {{ $t('New server key') }}</button>
@@ -256,6 +295,7 @@ interface Form {
   listen: string
   port: number
   enabled: boolean
+  hidden: boolean
   sort: number
   transport: Record<string, unknown>
   security: Record<string, unknown>
@@ -302,7 +342,7 @@ async function load() {
   const d = ns.flatMap(n => n.daemons).find(x => x.id === daemonId) ?? ns.flatMap(n => n.daemons)[0]
   form.value = {
     daemon_id: d?.id ?? 0, tag: '', remark: '', protocol: cs.find(c => c.kind === d?.kind)?.caps.protocols[0] ?? 'vless', listen: '', port: 443,
-    enabled: true, sort: 0, transport: { type: 'tcp' }, security: { type: 'none' }, options: {}, sniffing: { enabled: true, route_only: false, dest_override: false },
+    enabled: true, hidden: false, sort: 0, transport: { type: 'tcp' }, security: { type: 'none' }, options: {}, sniffing: { enabled: true, route_only: false, dest_override: false },
     forward: null, raw_patch: null, edge_daemon_id: null, edge_sni: [],
   }
   emit('title', { title: 'New inbound', subtitle: `on ${d?.name ?? ''}`, width: 'max-w-2xl' })
@@ -317,7 +357,7 @@ function clone<T extends object>(v: T): Record<string, unknown> {
 
 function formOf(i: Inbound): Form {
   return {
-    daemon_id: i.daemon_id, tag: i.tag, remark: i.remark, protocol: i.protocol, listen: i.listen, port: i.port, enabled: i.enabled, sort: i.sort,
+    daemon_id: i.daemon_id, tag: i.tag, remark: i.remark, protocol: i.protocol, listen: i.listen, port: i.port, enabled: i.enabled, hidden: !!i.hidden, sort: i.sort,
     transport: clone(i.transport), security: clone(i.security),
     options: clone(i.options), sniffing: clone(i.sniffing),
     forward: i.forward ? { ...i.forward } : null, raw_patch: i.raw_patch ? clone(i.raw_patch) : null,
@@ -441,6 +481,34 @@ async function newServerKeys() {
   f.options = f.protocol === 'wireguard'
     ? { ...f.options, wg_private: k.private, wg_public: k.public }
     : { ...f.options, t_private: k.private, t_public: k.public }
+}
+
+interface TurnableMTULayer { name: string, overhead: number }
+interface TurnableMTUPlatform { id: string, platform: string, link_mtu: number, layers: TurnableMTULayer[], datagram: number, wireguard: number }
+interface TurnableMTUResult { link_mtu: number, min_datagram: number, min_wireguard: number, platforms: TurnableMTUPlatform[] }
+
+const mtuLink = ref(1500)
+const mtuLoading = ref(false)
+const mtuError = ref('')
+const mtuResult = ref<TurnableMTUResult | null>(null)
+
+async function calcTurnableMTU() {
+  if (!form.value) return
+  mtuLoading.value = true
+  mtuError.value = ''
+  try {
+    mtuResult.value = await useApi<TurnableMTUResult>('/tools/turnable-mtu', {
+      method: 'POST',
+      body: { options: form.value.options, link_mtu: mtuLink.value || 1500 },
+    })
+  }
+  catch (e) {
+    mtuResult.value = null
+    mtuError.value = errorMessage(e)
+  }
+  finally {
+    mtuLoading.value = false
+  }
 }
 
 function checkTunnelId(list: { id: string }[], i: number, taken: string) {
@@ -580,7 +648,7 @@ function onJsonInput(text: string) {
   const cur = form.value!
   form.value = {
     daemon_id: next.daemon_id ?? cur.daemon_id, tag: next.tag ?? '', remark: next.remark ?? '', protocol: next.protocol ?? cur.protocol,
-    listen: next.listen ?? '', port: next.port ?? 0, enabled: next.enabled ?? false, sort: next.sort ?? 0,
+    listen: next.listen ?? '', port: next.port ?? 0, enabled: next.enabled ?? false, hidden: next.hidden ?? false, sort: next.sort ?? 0,
     transport: next.transport ?? {}, security: next.security ?? {}, options: next.options ?? {}, sniffing: next.sniffing ?? {},
     forward: next.forward ?? null, raw_patch: next.raw_patch ?? null, edge_daemon_id: next.edge_daemon_id ?? null, edge_sni: next.edge_sni ?? [],
   }
@@ -675,7 +743,7 @@ function rulesOf(f: Form): Record<string, string | undefined> {
         if (r.combine?.strategy === 'force') e[at('combine.override')] = checkRequired(r.combine.override, 'Write the name to use') ?? checkPlaceholders(r.combine.override, routeNamePlaceholders)
         const kind = r.kind || 'external'
         // a destination that leads to an inbound takes its address from it, the panel fills it in
-        if (kind !== 'inbound') e[at('target')] = checkRequired(r.target, 'Where does it lead?') ?? checkHostPort(r.target, { ipOnly: true })
+        if (kind !== 'inbound') e[at('target')] = checkRequired(r.target, 'Where does it lead?') ?? checkHostPort(r.target)
         if (kind === 'inbound' && !r.inbound_id) e[at('inbound_id')] = 'Pick the inbound this destination leads to'
         if (kind === 'custom') {
           e[at('url')] = checkRequired(r.url, 'Write the link other apps should get')

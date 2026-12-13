@@ -41,6 +41,7 @@ const blurb: Record<string, string> = {
   turnable: 'Hides tunnels inside VK and VK Teams calls and leads them to destinations on this node. Users change live.',
   naive: 'NaiveProxy and a real website in one: everyone who is not a proxy user is sent on to your site. Users change live, and a removed user is cut off at once.',
   trojan: 'A native trojan server and a real website in one, like upstream trojan: everyone who is not a trojan user is sent on to your site. Users change live, and a removed user is cut off at once.',
+  wireguard: 'A dedicated userspace WireGuard daemon with embedded sing-box for routing, DNS, sniffing and per-user statistics. Peers change live without dropping anyone who stays.',
   edge: 'Shares port 443 between the other daemons on this node by reading the TLS server name. Optional decoy for everything else.',
 }
 

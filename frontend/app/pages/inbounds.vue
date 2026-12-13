@@ -34,6 +34,7 @@
               <div class="flex items-center gap-1.5">
                 <span v-if="i.protocol !== 'forward'" class="badge badge-sm badge-ghost" :title="$t('Transport')">{{ i.transport.type || 'tcp' }}</span>
                 <span v-if="i.security.type && i.security.type !== 'none'" class="badge badge-sm" :class="i.security.type === 'reality' ? 'badge-secondary badge-soft' : 'badge-accent badge-soft'">{{ i.security.type }}</span>
+                <span v-if="i.hidden" class="badge badge-sm badge-ghost">{{ $t('hidden') }}</span>
                 <span v-if="i.protocol === 'forward'" class="badge badge-sm badge-info badge-soft"><Icon name="fa6-solid:arrow-right" size="9" /> {{ i.forward?.address }}:{{ i.forward?.port }}</span>
               </div>
             </td>

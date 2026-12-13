@@ -43,6 +43,10 @@ FROM build AS build-trojan
 RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -tags "${EGRESS_TAGS}" -ldflags="${EGRESS_LDFLAGS}" -o /out/agent ./cmd/agent-trojan
 
+FROM build AS build-wireguard
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -tags "${EGRESS_TAGS}" -ldflags="${EGRESS_LDFLAGS}" -o /out/agent ./cmd/agent-wireguard
+
 FROM --platform=$BUILDPLATFORM alpine:3.22 AS fetch-xray
 ARG XRAY_VERSION=v26.11.9
 ARG TARGETARCH
@@ -85,4 +89,8 @@ ENTRYPOINT ["agent"]
 
 FROM base AS trojan
 COPY --from=build-trojan /out/agent /usr/local/bin/agent
+ENTRYPOINT ["agent"]
+
+FROM base AS wireguard
+COPY --from=build-wireguard /out/agent /usr/local/bin/agent
 ENTRYPOINT ["agent"]

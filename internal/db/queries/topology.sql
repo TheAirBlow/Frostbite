@@ -8,12 +8,12 @@ SELECT * FROM inbounds WHERE daemon_id = $1 ORDER BY sort, id;
 SELECT * FROM inbounds WHERE id = $1;
 
 -- name: CreateInbound :one
-INSERT INTO inbounds (daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, system, sort, edge_daemon_id, edge_sni)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *;
+INSERT INTO inbounds (daemon_id, tag, remark, protocol, listen, port, transport, security, options, sniffing, forward, raw_patch, enabled, hidden, system, sort, edge_daemon_id, edge_sni)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *;
 
 -- name: UpdateInbound :one
 UPDATE inbounds SET tag = $2, remark = $3, protocol = $4, listen = $5, port = $6, transport = $7, security = $8,
-    options = $9, sniffing = $10, forward = $11, raw_patch = $12, enabled = $13, sort = $14, edge_daemon_id = $15, edge_sni = $16
+    options = $9, sniffing = $10, forward = $11, raw_patch = $12, enabled = $13, hidden = $14, sort = $15, edge_daemon_id = $16, edge_sni = $17
 WHERE id = $1 RETURNING *;
 
 -- name: DeleteInbound :execrows
@@ -22,16 +22,19 @@ DELETE FROM inbounds WHERE id = $1;
 -- name: ListHosts :many
 SELECT * FROM hosts ORDER BY inbound_id, sort, id;
 
+-- name: ListHostsByInbound :many
+SELECT * FROM hosts WHERE inbound_id = $1 ORDER BY sort, id;
+
 -- name: GetHost :one
 SELECT * FROM hosts WHERE id = $1;
 
 -- name: CreateHost :one
-INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *;
+INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, turnable_remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *;
 
 -- name: UpdateHost :one
-UPDATE hosts SET remark = $2, address = $3, port = $4, sni = $5, host = $6, path = $7, alpn = $8, fingerprint = $9,
-    insecure = $10, mux = $11, fragment = $12, enabled = $13, sort = $14, security = $15
+UPDATE hosts SET remark = $2, turnable_remark = $3, address = $4, port = $5, sni = $6, host = $7, path = $8, alpn = $9, fingerprint = $10,
+    insecure = $11, mux = $12, fragment = $13, enabled = $14, sort = $15, security = $16
 WHERE id = $1 RETURNING *;
 
 -- name: DeleteHost :execrows

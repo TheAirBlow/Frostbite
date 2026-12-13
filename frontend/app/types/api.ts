@@ -211,6 +211,7 @@ export interface Host {
   inbound_id: number
   bridge_inbound_id: number | null
   remark: string
+  turnable_remark: string
   address: string
   port: number | null
   sni: string
@@ -241,6 +242,7 @@ export interface Inbound {
   forward: Forward | null
   raw_patch: Record<string, unknown> | null
   enabled: boolean
+  hidden: boolean
   system: boolean
   sort: number
   edge_daemon_id: number | null

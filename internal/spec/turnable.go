@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net"
-	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -46,7 +45,7 @@ type TurnablePlatformSpec struct {
 type TurnableRouteSpec struct {
 	ID      string           `json:"id"`
 	Name    string           `json:"name,omitempty"`    // a template, see RouteNamePlaceholders
-	Target  string           `json:"target"`            // ip:port, filled in from the inbound for the "inbound" kind
+	Target  string           `json:"target"`            // host:port, filled in from the inbound for the "inbound" kind
 	Socket  string           `json:"socket"`            // tcp or udp
 	Combine *TurnableCombine `json:"combine,omitempty"` // how a link with several destinations is named
 	Squads  []int64          `json:"squads,omitempty"`  // who may use it, everyone on the inbound when empty
@@ -100,18 +99,18 @@ func (r TurnableRouteSpec) IsLocal() bool { return r.Kind == RouteInbound || r.K
 
 var turnableID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-// Split breaks the destination into an address and a port.
+// Split breaks the destination into a host and a port.
 func (r TurnableRouteSpec) Split() (string, int, error) {
 	host, port, err := net.SplitHostPort(r.Target)
 	if err != nil {
-		return "", 0, fmt.Errorf("the destination must look like 10.0.0.1:443")
+		return "", 0, fmt.Errorf("the destination must look like host:port")
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
 		return "", 0, fmt.Errorf("the destination port %q is not valid", port)
 	}
-	if _, err := netip.ParseAddr(host); err != nil {
-		return "", 0, fmt.Errorf("the destination host must be an IP address")
+	if host == "" || strings.ContainsAny(host, "/ \t\r\n") || (strings.Contains(host, ":") && net.ParseIP(host) == nil) {
+		return "", 0, fmt.Errorf("the destination host %q is not valid", host)
 	}
 	return host, n, nil
 }

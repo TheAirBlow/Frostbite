@@ -95,6 +95,15 @@ func (s *Server) buildRelay(ctx context.Context, req bridgeRequest) (any, error)
 	if err != nil {
 		return nil, spec.Invalid("target_inbound_id", "the target inbound does not exist")
 	}
+	if target.Protocol == spec.ProtoTurnable {
+		existing, err := s.Queries.ListHostsByInbound(ctx, target.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(existing) > 0 {
+			return nil, spec.Invalid("target_inbound_id", "a Turnable inbound can only have one host")
+		}
+	}
 	bridge, err := s.Queries.GetDaemon(ctx, req.BridgeDaemonID)
 	if err != nil {
 		return nil, spec.Invalid("bridge_daemon_id", "the bridge daemon does not exist")
@@ -280,7 +289,7 @@ func (s *Server) syncBridges(ctx context.Context) error {
 			_, err := s.Queries.UpdateInbound(ctx, db.UpdateInboundParams{
 				ID: fwd.ID, Tag: fwd.Tag, Remark: fwd.Remark, Protocol: fwd.Protocol, Listen: fwd.Listen, Port: fwd.Port,
 				Transport: fwd.Transport, Security: fwd.Security, Options: fwd.Options, Sniffing: fwd.Sniffing,
-				Forward: want, RawPatch: fwd.RawPatch, Enabled: fwd.Enabled, Sort: fwd.Sort,
+				Forward: want, RawPatch: fwd.RawPatch, Enabled: fwd.Enabled, Hidden: fwd.Hidden, Sort: fwd.Sort,
 				EdgeDaemonID: fwd.EdgeDaemonID, EdgeSni: fwd.EdgeSni,
 			})
 			if err != nil {

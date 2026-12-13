@@ -308,7 +308,7 @@ func TestRoutesFollowTheInboundTheyLeadTo(t *testing.T) {
 	moved.Port = 9999
 	topo.Inbounds[100] = moved
 
-	routes := topo.ResolveRoutes(in.Options).TRoutes
+	routes := topo.ResolveRoutes(1, in.Options).TRoutes
 	if routes[0].Target != "127.0.0.1:9999" {
 		t.Fatalf("the destination should follow the inbound's port, got %q", routes[0].Target)
 	}
@@ -317,5 +317,133 @@ func TestRoutesFollowTheInboundTheyLeadTo(t *testing.T) {
 	}
 	if in.Options.TRoutes[0].Target != "" {
 		t.Fatal("resolving must not change the stored routes")
+	}
+}
+
+func TestTurnableRemarkOnlyAppliesToTurnable(t *testing.T) {
+	topo, u := turnableTopology(t)
+	topo.Hosts[101] = []db.Host{{
+		ID: 1, InboundID: 101, Enabled: true,
+		Remark:         "{node} (Turnable)",
+		TurnableRemark: "{node}",
+	}}
+
+	turnableProfiles := topo.Profiles(u, []int64{1}, ModeTurnable)
+	cfg := clientConfig(t, turnableProfiles[0])
+	if cfg.Name != "Frankfurt" {
+		t.Fatalf("Turnable link name should use TurnableRemark, got %q", cfg.Name)
+	}
+	if cfg.Routes["wg"].Name != "Frankfurt wg" {
+		t.Fatalf("Turnable route name should use TurnableRemark, got %q", cfg.Routes["wg"].Name)
+	}
+
+	standardProfiles := topo.Profiles(u, []int64{1}, ModeStandard)
+	var hand *Profile
+	for i := range standardProfiles {
+		if standardProfiles[i].Via == "turnable-local" && standardProfiles[i].Port == 10801 {
+			hand = &standardProfiles[i]
+		}
+	}
+	if hand == nil {
+		t.Fatal("missing local custom profile")
+	}
+	if hand.Name != "Frankfurt (Turnable) hand" {
+		t.Fatalf("VPN app profile should use Remark, not TurnableRemark, got %q", hand.Name)
+	}
+}
+
+func TestCrossNodeInboundRoutePointsToHostnamePort(t *testing.T) {
+	topo, u := turnableTopology(t)
+	topo.Nodes[2] = db.Node{ID: 2, Name: "Helsinki", Address: "fi.example.com", Country: "FI", Enabled: true}
+	topo.Daemons[20] = db.Daemon{ID: 20, NodeID: 2, Kind: "xray", Enabled: true}
+	topo.Inbounds[200] = db.Inbound{
+		ID: 200, DaemonID: 20, Tag: "vless-fi", Protocol: spec.ProtoVLESS, Listen: "0.0.0.0", Port: 9040,
+		Transport: spec.Transport{Type: spec.TransportXHTTP, Path: "/x"},
+		Security:  spec.Security{Type: spec.SecurityTLS},
+		Enabled:   true,
+	}
+	topo.SquadInbounds[1] = append(topo.SquadInbounds[1], 200)
+	editTunnel(topo, func(o *spec.Options) {
+		o.TRoutes = append(o.TRoutes, spec.TurnableRouteSpec{
+			ID: "fi", Name: "{@node}", Kind: spec.RouteInbound, InboundID: 200, Socket: "tcp", LocalPort: 10802,
+		})
+	})
+
+	routes := topo.ResolveRoutes(1, topo.Inbounds[101].Options).TRoutes
+	if routes[0].Target != "127.0.0.1:8443" {
+		t.Fatalf("same-node route should stay loopback, got %q", routes[0].Target)
+	}
+	if routes[3].Target != "fi.example.com:9040" {
+		t.Fatalf("cross-node route should use hostname:port, got %q", routes[3].Target)
+	}
+
+	// Verify Turnable accepts the hostname:port target when building client links.
+	turnableProfiles := topo.Profiles(u, []int64{1}, ModeTurnable)
+	if len(turnableProfiles) != 1 {
+		t.Fatalf("want 1 turnable profile, got %d", len(turnableProfiles))
+	}
+	cfg := clientConfig(t, turnableProfiles[0])
+	if cfg.Routes["fi"].Name != "Helsinki" {
+		t.Fatalf("want route name Helsinki, got %q", cfg.Routes["fi"].Name)
+	}
+
+	// Verify local VPN profile uses the remote node's hostname for SNI and Host header.
+	var fi *Profile
+	for _, p := range topo.Profiles(u, []int64{1}, ModeStandard) {
+		if p.Via == "turnable-local" && p.Port == 10802 {
+			p := p
+			fi = &p
+		}
+	}
+	if fi == nil {
+		t.Fatal("missing local profile for cross-node inbound")
+	}
+	if fi.Security.SNI != "fi.example.com" || fi.Transport.Host != "fi.example.com" {
+		t.Fatalf("expected remote node hostname for SNI/Host, got sni=%q host=%q", fi.Security.SNI, fi.Transport.Host)
+	}
+}
+
+func TestSameNodeInboundRouteUsesHostPortWhenFrontedByProxy(t *testing.T) {
+	topo, _ := turnableTopology(t)
+	port443 := int32(443)
+	topo.Hosts[100] = []db.Host{{
+		ID: 1, InboundID: 100, Address: "boringdrive.work", Port: &port443, Security: spec.SecurityTLS, Enabled: true,
+	}}
+
+	routes := topo.ResolveRoutes(1, topo.Inbounds[101].Options).TRoutes
+	if routes[0].Target != "127.0.0.1:443" {
+		t.Fatalf("same-node route fronted by a host on :443 should point to 127.0.0.1:443, got %q", routes[0].Target)
+	}
+}
+
+func TestHiddenInboundOmittedFromSubscriptionsButReachableViaTurnable(t *testing.T) {
+	topo, u := turnableTopology(t)
+	hidden := topo.Inbounds[100]
+	hidden.Hidden = true
+	topo.Inbounds[100] = hidden
+
+	// ModeStandard should NOT include the direct profile for inbound 100,
+	// but SHOULD still include the Turnable local profile pointing to it (port 10800).
+	var foundDirect, foundLocal bool
+	for _, p := range topo.Profiles(u, []int64{1}, ModeStandard) {
+		if p.InboundID == 100 && p.Via == "" {
+			foundDirect = true
+		}
+		if p.Via == "turnable-local" && p.Port == 10800 {
+			foundLocal = true
+		}
+	}
+	if foundDirect {
+		t.Fatal("hidden inbound should not appear directly in ModeStandard profiles")
+	}
+	if !foundLocal {
+		t.Fatal("hidden inbound should still be reachable via Turnable local profile")
+	}
+
+	// ModeAll should also omit the direct profile for inbound 100.
+	for _, p := range topo.Profiles(u, []int64{1}, ModeAll) {
+		if p.InboundID == 100 && p.Via == "" {
+			t.Fatal("hidden inbound should not appear directly in ModeAll profiles")
+		}
 	}
 }

@@ -132,7 +132,7 @@ const formApi = useForm(values, (v) => {
     }
     if (p.key === 'port') e[at] = checkPort(val)
     else if (p.kind === 'number') e[at] = checkInt(val, 0, undefined, 'a number')
-    else if (p.key === 'target') e[at] = checkHostPort(val, { ipOnly: true })
+    else if (p.key === 'target') e[at] = checkHostPort(val)
     else if (p.key === 'dest') e[at] = checkHostPort(val)
     else if (p.key === 'server_names') e[at] = checkEach(val.split(/[\s,]+/).filter(Boolean), n => (/^(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(n) ? undefined : 'Not a valid server name'))
     else if (p.key === 'sni' || p.key === 'domain') e[at] = checkDomain(val)

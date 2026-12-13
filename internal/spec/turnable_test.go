@@ -23,18 +23,20 @@ func turnableOptions(t *testing.T) Options {
 
 func TestTurnableInboundValidation(t *testing.T) {
 	cases := map[string]func(o *Options){
-		"valid":                 func(o *Options) {},
-		"no socket":             func(o *Options) { o.TSocket = "" },
-		"destination is a name": func(o *Options) { o.TTarget = "localhost:443" },
-		"destination no port":   func(o *Options) { o.TTarget = "127.0.0.1" },
-		"bad public key":        func(o *Options) { o.TPublic = "AAAA" },
-		"bad private key":       func(o *Options) { o.TPrivate = "AAAA" },
-		"unknown cloak":         func(o *Options) { o.TCloak = "tls" },
-		"bad grace":             func(o *Options) { o.TGrace = "soon" },
-		"bad retries":           func(o *Options) { o.TRetries = -2 },
-		"bad gateway":           func(o *Options) { o.TGateway = "https://example.com" },
-		"bad gateway port":      func(o *Options) { o.TGateway = "example.com:0" },
-		"unknown platform":      func(o *Options) { o.TPlatforms = []TurnablePlatformSpec{{ID: "a", Platform: "example.com"}} },
+		"valid":                  func(o *Options) {},
+		"valid hostname":         func(o *Options) { o.TTarget = "vpn.example.com:443" },
+		"no socket":              func(o *Options) { o.TSocket = "" },
+		"destination empty host": func(o *Options) { o.TTarget = ":443" },
+		"destination bad host":   func(o *Options) { o.TTarget = "bad host:443" },
+		"destination no port":    func(o *Options) { o.TTarget = "127.0.0.1" },
+		"bad public key":         func(o *Options) { o.TPublic = "AAAA" },
+		"bad private key":        func(o *Options) { o.TPrivate = "AAAA" },
+		"unknown cloak":          func(o *Options) { o.TCloak = "tls" },
+		"bad grace":              func(o *Options) { o.TGrace = "soon" },
+		"bad retries":            func(o *Options) { o.TRetries = -2 },
+		"bad gateway":            func(o *Options) { o.TGateway = "https://example.com" },
+		"bad gateway port":       func(o *Options) { o.TGateway = "example.com:0" },
+		"unknown platform":       func(o *Options) { o.TPlatforms = []TurnablePlatformSpec{{ID: "a", Platform: "example.com"}} },
 		"only signaling": func(o *Options) {
 			o.TPlatforms = []TurnablePlatformSpec{{ID: "a", Platform: TurnableVK, SignalingOnly: true}}
 		},
@@ -50,7 +52,8 @@ func TestTurnableInboundValidation(t *testing.T) {
 			o := turnableOptions(t)
 			mutate(&o)
 			err := o.validateTurnable()
-			if (name == "valid") != (err == nil) {
+			wantValid := name == "valid" || name == "valid hostname"
+			if wantValid != (err == nil) {
 				t.Fatalf("got %v", err)
 			}
 		})

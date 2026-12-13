@@ -91,6 +91,7 @@ type Host struct {
 	Sort            int32      `db:"sort" json:"sort"`
 	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
 	Security        string     `db:"security" json:"security"`
+	TurnableRemark  string     `db:"turnable_remark" json:"turnable_remark"`
 }
 
 type Inbound struct {
@@ -113,6 +114,7 @@ type Inbound struct {
 	CreatedAt    time.Time       `db:"created_at" json:"created_at"`
 	EdgeDaemonID *int64          `db:"edge_daemon_id" json:"edge_daemon_id"`
 	EdgeSni      []string        `db:"edge_sni" json:"edge_sni"`
+	Hidden       bool            `db:"hidden" json:"hidden"`
 }
 
 type Node struct {

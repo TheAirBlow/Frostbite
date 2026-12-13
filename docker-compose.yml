@@ -222,6 +222,21 @@ services:
       - ./data/agent-trojan:/data
       - ./certs:/certs
 
+  agent-wireguard:
+    profiles: [wireguard]
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+      target: wireguard
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_ADMIN]
+    environment:
+      FROSTBITE_PANEL_URL: http://127.0.0.1:${FROSTBITE_PORT:-8080}
+      FROSTBITE_TOKEN: ${FROSTBITE_WIREGUARD_TOKEN:-}
+    volumes:
+      - ./data/agent-wireguard:/data
+
   agent-edge:
     profiles: [edge]
     build:

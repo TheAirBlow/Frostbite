@@ -7,6 +7,8 @@ import (
 	"frostbite/internal/hub"
 	"frostbite/internal/keys"
 	"frostbite/internal/link"
+	"frostbite/internal/spec"
+	"frostbite/internal/tunnel"
 )
 
 // registerTools registers the small helpers the UI uses while filling forms.
@@ -14,6 +16,7 @@ func (s *Server) registerTools(mux authMux) {
 	mux.Node("POST /tools/keys", nil, s.genKeys)
 	mux.Node("POST /tools/parse-link", nil, s.parseLink)
 	mux.Node("POST /tools/test-reality", daemonInBody, s.testReality)
+	mux.Node("POST /tools/turnable-mtu", nil, s.turnableMTU)
 }
 
 // genKeys generates a secret of the requested kind.
@@ -129,4 +132,22 @@ func (s *Server) testReality(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, http.StatusGatewayTimeout, "timeout", err.Error())
 	}
+}
+
+// turnableMTU computes the safe UDP and WireGuard MTUs for a Turnable server configuration.
+func (s *Server) turnableMTU(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Options spec.Options `json:"options"`
+		LinkMTU int          `json:"link_mtu"`
+	}
+	if err := decode(r, &req); err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	res, err := tunnel.CalculateMTU(req.Options, req.LinkMTU)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	ok(w, res)
 }
