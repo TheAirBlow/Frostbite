@@ -91,7 +91,7 @@ type Host struct {
 	Sort            int32      `db:"sort" json:"sort"`
 	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
 	Security        string     `db:"security" json:"security"`
-	TurnableRemark  string     `db:"turnable_remark" json:"turnable_remark"`
+	VpnRemark       string     `db:"vpn_remark" json:"vpn_remark"`
 }
 
 type Inbound struct {

@@ -9,7 +9,7 @@ Usage: ./release.sh <command> [image...]
   check     go vet, go test and the frontend linter
   publish   check, build for amd64 and arm64, push to ghcr.io
 
-Images default to all of them: panel web agent-{xray,singbox,edge,mtproto,turnable,naive,trojan}
+Images default to all of them: panel web agent-{xray,singbox,edge,mtproto,turnable,naive,trojan,wireguard}
 
 publish needs a clean tree. On a commit tagged v<VERSION> it pushes :X.Y.Z, :X.Y, :X and
 :latest and creates the GitHub release. Anywhere else it pushes :edge and :sha-<commit>.

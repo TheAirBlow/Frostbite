@@ -18,8 +18,8 @@
         <FormField label="Remark" name="remark"><input v-model="draft.remark" class="input w-full" :placeholder="inbound.protocol === 'turnable' ? '{node} {inbound}' : '{node} {protocol}'"></FormField>
         <PlaceholderHelp class="-mt-1" :names="remarkPlaceholders" title="Remark placeholders" :insert="tok => draft.remark = appendPlaceholder(draft.remark, tok)" />
         <template v-if="inbound.protocol === 'turnable'">
-          <FormField label="Remark for Turnable" name="turnable_remark" hint="Given to Turnable apps instead of the remark above. VPN apps still get the remark above. Empty uses the remark above."><input v-model="draft.turnable_remark" class="input w-full" placeholder="{node} {inbound}"></FormField>
-          <PlaceholderHelp class="-mt-1" :names="remarkPlaceholders" title="Remark placeholders" :insert="tok => draft.turnable_remark = appendPlaceholder(draft.turnable_remark, tok)" />
+          <FormField label="Remark for VPN apps" name="vpn_remark" hint="Given to VPN apps instead of the remark above. Empty uses the remark above."><input v-model="draft.vpn_remark" class="input w-full" placeholder="{node} {inbound}"></FormField>
+          <PlaceholderHelp class="-mt-1" :names="remarkPlaceholders" title="Remark placeholders" :insert="tok => draft.vpn_remark = appendPlaceholder(draft.vpn_remark, tok)" />
         </template>
         <div class="grid gap-3 sm:grid-cols-3">
           <FormField class="sm:col-span-2" label="Address" name="address" :hint="h.bridge_inbound_id ? 'Kept in sync with the relay.' : 'Empty uses the node address.'"><input v-model="draft.address" class="input w-full font-mono" :placeholder="nodeAddress" :readonly="!!h.bridge_inbound_id"></FormField>
@@ -90,7 +90,7 @@ const range = (v: string | undefined) => (!v || /^\d+(-\d+)?$/.test(v) ? undefin
 const formApi = useForm(() => (editing.value ? draft.value : null), (h) => {
   const e: Record<string, Check> = {}
   e.remark = checkPlaceholders(h.remark, remarkPlaceholders)
-  if (h.turnable_remark) e.turnable_remark = checkPlaceholders(h.turnable_remark, remarkPlaceholders)
+  if (h.vpn_remark) e.vpn_remark = checkPlaceholders(h.vpn_remark, remarkPlaceholders)
   if (h.address) e.address = checkHost(h.address)
   if (h.port) e.port = checkPort(h.port)
   if (h.sni) e.sni = checkHost(h.sni)
@@ -106,7 +106,7 @@ const formApi = useForm(() => (editing.value ? draft.value : null), (h) => {
 
 function body(h: Host) {
   return {
-    inbound_id: props.inboundId, remark: h.remark, turnable_remark: h.turnable_remark, address: h.address, port: h.port || null, sni: h.sni, host: h.host, path: h.path,
+    inbound_id: props.inboundId, remark: h.remark, vpn_remark: h.vpn_remark, address: h.address, port: h.port || null, sni: h.sni, host: h.host, path: h.path,
     alpn: h.alpn, fingerprint: h.fingerprint, insecure: h.insecure, security: h.security, mux: h.mux, fragment: h.fragment, enabled: h.enabled, sort: h.sort,
   }
 }

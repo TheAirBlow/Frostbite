@@ -211,7 +211,7 @@ export interface Host {
   inbound_id: number
   bridge_inbound_id: number | null
   remark: string
-  turnable_remark: string
+  vpn_remark: string
   address: string
   port: number | null
   sni: string
@@ -696,7 +696,9 @@ export interface TurnableCombine {
 export interface TurnableRoute {
   id: string
   name?: string
+  vpn_remark?: string
   target: string
+  target_override?: boolean
   socket: string
   combine?: TurnableCombine | null
   // who may use it, everyone on the inbound when empty

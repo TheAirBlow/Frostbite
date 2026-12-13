@@ -13,15 +13,15 @@ import (
 )
 
 const createHost = `-- name: CreateHost :one
-INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, turnable_remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark
+INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, vpn_remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, vpn_remark
 `
 
 type CreateHostParams struct {
 	InboundID       int64      `db:"inbound_id" json:"inbound_id"`
 	BridgeInboundID *int64     `db:"bridge_inbound_id" json:"bridge_inbound_id"`
 	Remark          string     `db:"remark" json:"remark"`
-	TurnableRemark  string     `db:"turnable_remark" json:"turnable_remark"`
+	VpnRemark  string     `db:"vpn_remark" json:"vpn_remark"`
 	Address         string     `db:"address" json:"address"`
 	Port            *int32     `db:"port" json:"port"`
 	Sni             string     `db:"sni" json:"sni"`
@@ -42,7 +42,7 @@ func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (Host, e
 		arg.InboundID,
 		arg.BridgeInboundID,
 		arg.Remark,
-		arg.TurnableRemark,
+		arg.VpnRemark,
 		arg.Address,
 		arg.Port,
 		arg.Sni,
@@ -77,7 +77,7 @@ func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (Host, e
 		&i.Sort,
 		&i.CreatedAt,
 		&i.Security,
-		&i.TurnableRemark,
+		&i.VpnRemark,
 	)
 	return i, err
 }
@@ -281,7 +281,7 @@ func (q *Queries) DeleteRule(ctx context.Context, id int64) (int64, error) {
 }
 
 const getHost = `-- name: GetHost :one
-SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark FROM hosts WHERE id = $1
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, vpn_remark FROM hosts WHERE id = $1
 `
 
 func (q *Queries) GetHost(ctx context.Context, id int64) (Host, error) {
@@ -306,7 +306,7 @@ func (q *Queries) GetHost(ctx context.Context, id int64) (Host, error) {
 		&i.Sort,
 		&i.CreatedAt,
 		&i.Security,
-		&i.TurnableRemark,
+		&i.VpnRemark,
 	)
 	return i, err
 }
@@ -384,7 +384,7 @@ func (q *Queries) GetRule(ctx context.Context, id int64) (Rule, error) {
 }
 
 const listHosts = `-- name: ListHosts :many
-SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark FROM hosts ORDER BY inbound_id, sort, id
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, vpn_remark FROM hosts ORDER BY inbound_id, sort, id
 `
 
 func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
@@ -415,7 +415,7 @@ func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
 			&i.Sort,
 			&i.CreatedAt,
 			&i.Security,
-			&i.TurnableRemark,
+			&i.VpnRemark,
 		); err != nil {
 			return nil, err
 		}
@@ -428,7 +428,7 @@ func (q *Queries) ListHosts(ctx context.Context) ([]Host, error) {
 }
 
 const listHostsByInbound = `-- name: ListHostsByInbound :many
-SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark FROM hosts WHERE inbound_id = $1 ORDER BY sort, id
+SELECT id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, vpn_remark FROM hosts WHERE inbound_id = $1 ORDER BY sort, id
 `
 
 func (q *Queries) ListHostsByInbound(ctx context.Context, inboundID int64) ([]Host, error) {
@@ -459,7 +459,7 @@ func (q *Queries) ListHostsByInbound(ctx context.Context, inboundID int64) ([]Ho
 			&i.Sort,
 			&i.CreatedAt,
 			&i.Security,
-			&i.TurnableRemark,
+			&i.VpnRemark,
 		); err != nil {
 			return nil, err
 		}
@@ -628,15 +628,15 @@ func (q *Queries) ListRules(ctx context.Context) ([]Rule, error) {
 }
 
 const updateHost = `-- name: UpdateHost :one
-UPDATE hosts SET remark = $2, turnable_remark = $3, address = $4, port = $5, sni = $6, host = $7, path = $8, alpn = $9, fingerprint = $10,
+UPDATE hosts SET remark = $2, vpn_remark = $3, address = $4, port = $5, sni = $6, host = $7, path = $8, alpn = $9, fingerprint = $10,
     insecure = $11, mux = $12, fragment = $13, enabled = $14, sort = $15, security = $16
-WHERE id = $1 RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, turnable_remark
+WHERE id = $1 RETURNING id, inbound_id, bridge_inbound_id, remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, created_at, security, vpn_remark
 `
 
 type UpdateHostParams struct {
 	ID             int64      `db:"id" json:"id"`
 	Remark         string     `db:"remark" json:"remark"`
-	TurnableRemark string     `db:"turnable_remark" json:"turnable_remark"`
+	VpnRemark string     `db:"vpn_remark" json:"vpn_remark"`
 	Address        string     `db:"address" json:"address"`
 	Port           *int32     `db:"port" json:"port"`
 	Sni            string     `db:"sni" json:"sni"`
@@ -656,7 +656,7 @@ func (q *Queries) UpdateHost(ctx context.Context, arg UpdateHostParams) (Host, e
 	row := q.db.QueryRow(ctx, updateHost,
 		arg.ID,
 		arg.Remark,
-		arg.TurnableRemark,
+		arg.VpnRemark,
 		arg.Address,
 		arg.Port,
 		arg.Sni,
@@ -691,7 +691,7 @@ func (q *Queries) UpdateHost(ctx context.Context, arg UpdateHostParams) (Host, e
 		&i.Sort,
 		&i.CreatedAt,
 		&i.Security,
-		&i.TurnableRemark,
+		&i.VpnRemark,
 	)
 	return i, err
 }

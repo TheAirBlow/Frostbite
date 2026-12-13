@@ -63,7 +63,7 @@ func TestOrdinaryAppsGetConnectionsToTheLocalPort(t *testing.T) {
 	}
 
 	vpn := local[0]
-	if vpn.Protocol != spec.ProtoVLESS || vpn.Address != "127.0.0.1" || vpn.Port != 10800 || vpn.Name != "Via tunnel" {
+	if vpn.Protocol != spec.ProtoVLESS || vpn.Address != "127.0.0.1" || vpn.Port != 10800 || vpn.Name != "Frankfurt turn vpn" {
 		t.Fatalf("the inbound route should look like its inbound at the local port: %+v", vpn.Upstream)
 	}
 	if vpn.Security.Type != spec.SecurityReality || vpn.Security.Reality == nil || vpn.Security.Reality.ServerNames[0] != "www.example.com" {
@@ -89,12 +89,18 @@ func TestRouteNamesFillPlaceholders(t *testing.T) {
 	topo, u := turnableTopology(t)
 	in := topo.Inbounds[101]
 	in.Options.TRoutes[0].Name = "{flag} {country_name:ru} {route} {user}"
+	in.Options.TRoutes[0].VpnRemark = "{flag} {country_name:ru} {route} {user} VPN"
 	topo.Inbounds[101] = in
+
+	cfg := clientConfig(t, topo.Profiles(u, []int64{1}, ModeTurnable)[0])
+	if cfg.Routes["vpn"].Name != "🇩🇪 Германия vpn alice" {
+		t.Fatalf("turnable route name got %q", cfg.Routes["vpn"].Name)
+	}
 
 	for _, p := range topo.Profiles(u, []int64{1}, ModeStandard) {
 		if p.Via == "turnable-local" && p.Port == 10800 {
-			if p.Name != "🇩🇪 Германия vpn alice" {
-				t.Fatalf("got %q", p.Name)
+			if p.Name != "🇩🇪 Германия vpn alice VPN" {
+				t.Fatalf("vpn route remark got %q", p.Name)
 			}
 			return
 		}
@@ -308,9 +314,9 @@ func TestRoutesFollowTheInboundTheyLeadTo(t *testing.T) {
 	moved.Port = 9999
 	topo.Inbounds[100] = moved
 
-	routes := topo.ResolveRoutes(1, in.Options).TRoutes
-	if routes[0].Target != "127.0.0.1:9999" {
-		t.Fatalf("the destination should follow the inbound's port, got %q", routes[0].Target)
+	routes := topo.ResolveRoutes(in.Options).TRoutes
+	if routes[0].Target != "vpn.example.com:9999" {
+		t.Fatalf("the destination should follow the inbound's hostname and port, got %q", routes[0].Target)
 	}
 	if routes[1].Target != "127.0.0.1:51820" {
 		t.Fatalf("other destinations are left alone, got %q", routes[1].Target)
@@ -320,35 +326,57 @@ func TestRoutesFollowTheInboundTheyLeadTo(t *testing.T) {
 	}
 }
 
-func TestTurnableRemarkOnlyAppliesToTurnable(t *testing.T) {
+func TestVpnRemarkAppliesToVpnAppsAndPerRouteOverride(t *testing.T) {
 	topo, u := turnableTopology(t)
 	topo.Hosts[101] = []db.Host{{
 		ID: 1, InboundID: 101, Enabled: true,
-		Remark:         "{node} (Turnable)",
-		TurnableRemark: "{node}",
+		Remark:    "{node}",
+		VpnRemark: "{node} (Turnable)",
 	}}
 
 	turnableProfiles := topo.Profiles(u, []int64{1}, ModeTurnable)
 	cfg := clientConfig(t, turnableProfiles[0])
 	if cfg.Name != "Frankfurt" {
-		t.Fatalf("Turnable link name should use TurnableRemark, got %q", cfg.Name)
+		t.Fatalf("Turnable link name should use host Remark, got %q", cfg.Name)
 	}
 	if cfg.Routes["wg"].Name != "Frankfurt wg" {
-		t.Fatalf("Turnable route name should use TurnableRemark, got %q", cfg.Routes["wg"].Name)
+		t.Fatalf("Turnable route name should use host Remark, got %q", cfg.Routes["wg"].Name)
+	}
+	if cfg.Routes["vpn"].Name != "Via tunnel" {
+		t.Fatalf("Turnable route with Name should use it, got %q", cfg.Routes["vpn"].Name)
 	}
 
-	standardProfiles := topo.Profiles(u, []int64{1}, ModeStandard)
-	var hand *Profile
-	for i := range standardProfiles {
-		if standardProfiles[i].Via == "turnable-local" && standardProfiles[i].Port == 10801 {
-			hand = &standardProfiles[i]
+	findLocal := func(port int) *Profile {
+		for _, p := range topo.Profiles(u, []int64{1}, ModeStandard) {
+			if p.Via == "turnable-local" && p.Port == port {
+				p := p
+				return &p
+			}
 		}
+		return nil
 	}
-	if hand == nil {
-		t.Fatal("missing local custom profile")
+
+	// Without per-route VpnRemark, VPN apps default to the host's VpnRemark (not the route's Turnable Name).
+	if vpn := findLocal(10800); vpn == nil || vpn.Name != "Frankfurt (Turnable) vpn" {
+		t.Fatalf("VPN app profile without route VpnRemark should use host VpnRemark, got %+v", vpn)
 	}
-	if hand.Name != "Frankfurt (Turnable) hand" {
-		t.Fatalf("VPN app profile should use Remark, not TurnableRemark, got %q", hand.Name)
+	if hand := findLocal(10801); hand == nil || hand.Name != "Frankfurt (Turnable) hand" {
+		t.Fatalf("VPN app custom profile should use host VpnRemark, got %+v", hand)
+	}
+
+	// Per-route VpnRemark overrides the global one for VPN apps while Turnable keeps Name.
+	editTunnel(topo, func(o *spec.Options) { o.TRoutes[0].VpnRemark = "{remark} Xray" })
+	if vpn := findLocal(10800); vpn == nil || vpn.Name != "Frankfurt (Turnable) Xray" {
+		t.Fatalf("per-route VpnRemark should override global VpnRemark, got %+v", vpn)
+	}
+	if cfg := clientConfig(t, topo.Profiles(u, []int64{1}, ModeTurnable)[0]); cfg.Routes["vpn"].Name != "Via tunnel" {
+		t.Fatalf("Turnable route name must stay unaffected by VpnRemark, got %q", cfg.Routes["vpn"].Name)
+	}
+
+	// Empty host VpnRemark falls back to host Remark.
+	topo.Hosts[101][0].VpnRemark = ""
+	if hand := findLocal(10801); hand == nil || hand.Name != "Frankfurt hand" {
+		t.Fatalf("empty host VpnRemark should fall back to host Remark, got %+v", hand)
 	}
 }
 
@@ -369,9 +397,9 @@ func TestCrossNodeInboundRoutePointsToHostnamePort(t *testing.T) {
 		})
 	})
 
-	routes := topo.ResolveRoutes(1, topo.Inbounds[101].Options).TRoutes
-	if routes[0].Target != "127.0.0.1:8443" {
-		t.Fatalf("same-node route should stay loopback, got %q", routes[0].Target)
+	routes := topo.ResolveRoutes(topo.Inbounds[101].Options).TRoutes
+	if routes[0].Target != "vpn.example.com:8443" {
+		t.Fatalf("same-node route should use node hostname, got %q", routes[0].Target)
 	}
 	if routes[3].Target != "fi.example.com:9040" {
 		t.Fatalf("cross-node route should use hostname:port, got %q", routes[3].Target)
@@ -403,16 +431,38 @@ func TestCrossNodeInboundRoutePointsToHostnamePort(t *testing.T) {
 	}
 }
 
-func TestSameNodeInboundRouteUsesHostPortWhenFrontedByProxy(t *testing.T) {
+func TestSameNodeInboundRouteUsesHostAddressAndPortWhenFrontedByProxy(t *testing.T) {
 	topo, _ := turnableTopology(t)
 	port443 := int32(443)
 	topo.Hosts[100] = []db.Host{{
 		ID: 1, InboundID: 100, Address: "boringdrive.work", Port: &port443, Security: spec.SecurityTLS, Enabled: true,
 	}}
 
-	routes := topo.ResolveRoutes(1, topo.Inbounds[101].Options).TRoutes
-	if routes[0].Target != "127.0.0.1:443" {
-		t.Fatalf("same-node route fronted by a host on :443 should point to 127.0.0.1:443, got %q", routes[0].Target)
+	routes := topo.ResolveRoutes(topo.Inbounds[101].Options).TRoutes
+	if routes[0].Target != "boringdrive.work:443" {
+		t.Fatalf("same-node route fronted by a host on :443 should point to boringdrive.work:443, got %q", routes[0].Target)
+	}
+}
+
+func TestInboundRouteManualTargetOverrideIsPreserved(t *testing.T) {
+	topo, _ := turnableTopology(t)
+	editTunnel(topo, func(o *spec.Options) {
+		o.TRoutes[0].Target = "127.0.0.1:8443"
+		o.TRoutes[0].TargetOverride = true
+	})
+
+	routes := topo.ResolveRoutes(topo.Inbounds[101].Options).TRoutes
+	if routes[0].Target != "127.0.0.1:8443" {
+		t.Fatalf("manual target override should be preserved, got %q", routes[0].Target)
+	}
+
+	// Clearing TargetOverride falls back to the inbound's hostname:port even if a stale Target is stored.
+	editTunnel(topo, func(o *spec.Options) {
+		o.TRoutes[0].TargetOverride = false
+	})
+	routes = topo.ResolveRoutes(topo.Inbounds[101].Options).TRoutes
+	if routes[0].Target != "vpn.example.com:8443" {
+		t.Fatalf("non-overridden route should resolve to inbound hostname:port, got %q", routes[0].Target)
 	}
 }
 

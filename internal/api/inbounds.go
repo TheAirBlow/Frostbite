@@ -122,7 +122,11 @@ func (s *Server) resolveTurnable(ctx context.Context, req *inboundRequest) (verr
 	}
 	routes := slices.Clone(req.Options.TRoutes)
 	for i, r := range routes {
-		if r.Kind != spec.RouteInbound || r.InboundID <= 0 {
+		if r.Kind != spec.RouteInbound {
+			routes[i].TargetOverride = false
+			continue
+		}
+		if r.InboundID <= 0 {
 			continue
 		}
 		at := fmt.Sprintf("options.t_routes.%d.inbound_id", i)
@@ -137,6 +141,12 @@ func (s *Server) resolveTurnable(ctx context.Context, req *inboundRequest) (verr
 		case target.Protocol == spec.ProtoForward || target.Protocol == spec.ProtoTurnable || target.Protocol == spec.ProtoShadowTLS:
 			return spec.Invalid(at, "a tunnel can't lead to a %s inbound", target.Protocol), nil
 		}
+		trimmed := strings.TrimSpace(r.Target)
+		if r.TargetOverride && trimmed != "" {
+			routes[i].Target = trimmed
+			continue
+		}
+		routes[i].TargetOverride = false
 		td, gerr := s.Queries.GetDaemon(ctx, target.DaemonID)
 		if gerr != nil {
 			return nil, gerr
@@ -156,7 +166,7 @@ func (s *Server) resolveTurnable(ctx context.Context, req *inboundRequest) (verr
 		if !sameNode && (spec.Inbound{Listen: target.Listen}).IsLoopback() && !slices.ContainsFunc(targetHosts, func(h db.Host) bool { return h.Enabled && h.BridgeInboundID == nil && h.Address != "" }) {
 			return spec.Invalid(at, "that inbound only listens on loopback on its server, add a host for the proxy in front of it"), nil
 		}
-		resolved := compose.InboundTarget(sameNode, target, targetHosts, targetNode)
+		resolved := compose.InboundTarget(target, targetHosts, targetNode)
 		if host, _, _ := net.SplitHostPort(resolved); host == "" {
 			return spec.Invalid(at, "the server running that inbound has no address"), nil
 		}
@@ -387,7 +397,7 @@ func (s *Server) deleteInbound(w http.ResponseWriter, r *http.Request) {
 type hostRequest struct {
 	InboundID      int64      `json:"inbound_id"`
 	Remark         string     `json:"remark"`
-	TurnableRemark string     `json:"turnable_remark"`
+	VpnRemark string     `json:"vpn_remark"`
 	Address        string     `json:"address"`
 	Port        *int32     `json:"port"`
 	SNI         string     `json:"sni"`
@@ -420,9 +430,9 @@ func (h *hostRequest) clean() error {
 	if err := spec.CheckPlaceholders(h.Remark, spec.RemarkPlaceholders); err != nil {
 		return spec.Invalid("remark", "%s", err)
 	}
-	if h.TurnableRemark != "" {
-		if err := spec.CheckPlaceholders(h.TurnableRemark, spec.RemarkPlaceholders); err != nil {
-			return spec.Invalid("turnable_remark", "%s", err)
+	if h.VpnRemark != "" {
+		if err := spec.CheckPlaceholders(h.VpnRemark, spec.RemarkPlaceholders); err != nil {
+			return spec.Invalid("vpn_remark", "%s", err)
 		}
 	}
 	if f := h.Fragment; f != nil && f.Enabled {
@@ -468,7 +478,7 @@ func (s *Server) createHost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h, err := s.Queries.CreateHost(r.Context(), db.CreateHostParams{
-		InboundID: req.InboundID, Remark: req.Remark, TurnableRemark: req.TurnableRemark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host,
+		InboundID: req.InboundID, Remark: req.Remark, VpnRemark: req.VpnRemark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host,
 		Path: req.Path, Alpn: orEmpty(req.ALPN), Fingerprint: req.Fingerprint, Insecure: req.Insecure, Mux: req.Mux,
 		Fragment: req.Fragment, Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort, Security: req.Security,
 	})
@@ -503,7 +513,7 @@ func (s *Server) updateHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h, err := s.Queries.UpdateHost(r.Context(), db.UpdateHostParams{
-		ID: id, Remark: req.Remark, TurnableRemark: req.TurnableRemark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host, Path: req.Path,
+		ID: id, Remark: req.Remark, VpnRemark: req.VpnRemark, Address: req.Address, Port: req.Port, Sni: req.SNI, Host: req.Host, Path: req.Path,
 		Alpn: orEmpty(req.ALPN), Fingerprint: req.Fingerprint, Insecure: req.Insecure, Mux: req.Mux, Fragment: req.Fragment,
 		Enabled: req.Enabled == nil || *req.Enabled, Sort: req.Sort, Security: req.Security,
 	})

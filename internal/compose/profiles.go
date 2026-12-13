@@ -4,6 +4,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 
 	"frostbite/internal/db"
 	"frostbite/internal/share"
@@ -132,31 +133,23 @@ func (t *Topology) detourOf(in db.Inbound, u db.User, outer share.Endpoint) (spe
 	return spec.Upstream{}, false
 }
 
-// InboundTarget is where a Turnable server reaches one of the panel's inbounds: on the same node it dials loopback
-// on the host's published port (e.g. 127.0.0.1:443 when a local proxy fronts a loopback inbound, else the inbound's
-// listen address and port); on another node it dials the host's published address and port.
-func InboundTarget(sameNode bool, in db.Inbound, hosts []db.Host, node db.Node) string {
+// InboundTarget is where a Turnable server reaches one of the panel's inbounds: the host's published address and
+// port, falling back to the node's address and inbound's port.
+func InboundTarget(in db.Inbound, hosts []db.Host, node db.Node) string {
 	ep := share.Endpoint{Inbound: specInbound(in), Host: hostFor(hosts), NodeAddress: node.Address, NodeName: node.Name}
 	addr, port := ep.Address()
-	if !sameNode {
-		return net.JoinHostPort(addr, strconv.Itoa(port))
-	}
-	host := in.Listen
-	if host == "" || host == "0.0.0.0" || host == "::" || port != int(in.Port) {
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, strconv.Itoa(port))
+	return net.JoinHostPort(addr, strconv.Itoa(port))
 }
 
 // ResolveRoutes points the Turnable destinations that lead to one of the panel's inbounds at that inbound's current
-// address, so changing its port, host or node address does not leave a tunnel dangling.
-func (t *Topology) ResolveRoutes(nodeID int64, o spec.Options) spec.Options {
+// address (unless manually overridden), so changing its port, host or node address does not leave a tunnel dangling.
+func (t *Topology) ResolveRoutes(o spec.Options) spec.Options {
 	if len(o.TRoutes) == 0 {
 		return o
 	}
 	routes := slices.Clone(o.TRoutes)
 	for i, r := range routes {
-		if r.Kind != spec.RouteInbound {
+		if r.Kind != spec.RouteInbound || (r.TargetOverride && strings.TrimSpace(r.Target) != "") {
 			continue
 		}
 		target, ok := t.Inbounds[r.InboundID]
@@ -164,7 +157,7 @@ func (t *Topology) ResolveRoutes(nodeID int64, o spec.Options) spec.Options {
 			continue
 		}
 		targetNodeID := t.Daemons[target.DaemonID].NodeID
-		routes[i].Target = InboundTarget(targetNodeID == nodeID, target, t.Hosts[target.ID], t.Nodes[targetNodeID])
+		routes[i].Target = InboundTarget(target, t.Hosts[target.ID], t.Nodes[targetNodeID])
 	}
 	o.TRoutes = routes
 	return o
@@ -173,7 +166,7 @@ func (t *Topology) ResolveRoutes(nodeID int64, o spec.Options) spec.Options {
 // localProfiles are the connections ordinary apps get for the destinations of a Turnable inbound: ones that point at
 // the port the Turnable app listens on, in whatever form the thing behind the tunnel needs.
 func (t *Topology) localProfiles(in db.Inbound, si spec.Inbound, node db.Node, u db.User, user spec.User, allowed map[int64]bool) []Profile {
-	ep := t.tunnelEndpoint(in, u)
+	ep := t.vpnEndpoint(in, u)
 	several := len(user.Tunnel.Routes) > 1 || si.Options.TSplit
 	var out []Profile
 	for _, r := range si.Options.TurnableRoutes() {
@@ -181,7 +174,7 @@ func (t *Topology) localProfiles(in db.Inbound, si spec.Inbound, node db.Node, u
 			continue
 		}
 		vars := t.routePlaceholders(ep, user, r)
-		r.Name = routeName(vars, r, several, in.Tag)
+		r.Name = routeName(vars, r.VpnRemark, several, in.Tag)
 		var (
 			up spec.Upstream
 			ok bool

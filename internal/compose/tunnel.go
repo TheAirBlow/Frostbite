@@ -24,7 +24,7 @@ func (t *Topology) tunnelHost(inboundID int64) db.Host {
 	return h
 }
 
-// tunnelEndpoint is how one user reaches a Turnable inbound, using the host's VPN app remark.
+// tunnelEndpoint is how one user reaches a Turnable inbound, using the host's remark (shown in Turnable).
 func (t *Topology) tunnelEndpoint(in db.Inbound, u db.User) share.Endpoint {
 	node := t.Nodes[t.Daemons[in.DaemonID].NodeID]
 	return share.Endpoint{
@@ -33,11 +33,11 @@ func (t *Topology) tunnelEndpoint(in db.Inbound, u db.User) share.Endpoint {
 	}
 }
 
-// turnableEndpoint is tunnelEndpoint with the Turnable-specific remark applied when set.
-func (t *Topology) turnableEndpoint(in db.Inbound, u db.User) share.Endpoint {
+// vpnEndpoint is tunnelEndpoint with the host's VPN app remark applied when set.
+func (t *Topology) vpnEndpoint(in db.Inbound, u db.User) share.Endpoint {
 	h := t.tunnelHost(in.ID)
-	if h.TurnableRemark != "" {
-		h.Remark = h.TurnableRemark
+	if h.VpnRemark != "" {
+		h.Remark = h.VpnRemark
 	}
 	node := t.Nodes[t.Daemons[in.DaemonID].NodeID]
 	return share.Endpoint{
@@ -49,7 +49,7 @@ func (t *Topology) turnableEndpoint(in db.Inbound, u db.User) share.Endpoint {
 // tunnelInbound is a Turnable inbound with its defaults, destinations and gateway resolved against the topology.
 func (t *Topology) tunnelInbound(in db.Inbound) spec.Inbound {
 	si := specInbound(in)
-	si.Options = t.ResolveRoutes(t.Daemons[in.DaemonID].NodeID, si.Options.TurnableDefaults())
+	si.Options = t.ResolveRoutes(si.Options.TurnableDefaults())
 
 	host, port := t.tunnelEndpoint(in, db.User{}).Address()
 	if gw := si.Options.TGateway; gw != "" {
@@ -80,8 +80,7 @@ func inSquads(restricted, userSquads []int64) bool {
 }
 
 // routeName renders a Turnable destination's display name from its placeholders.
-func routeName(vars spec.Placeholders, r spec.TurnableRouteSpec, several bool, fallback string) string {
-	tpl := r.Name
+func routeName(vars spec.Placeholders, tpl string, several bool, fallback string) string {
 	if tpl == "" {
 		tpl = "{remark}"
 		if several {
@@ -97,7 +96,7 @@ func (t *Topology) grant(in db.Inbound, si spec.Inbound, u db.User, squadIDs []i
 	if !allowed[in.ID] {
 		return nil
 	}
-	ep := t.turnableEndpoint(in, u)
+	ep := t.tunnelEndpoint(in, u)
 	user := UserFor(si, u)
 
 	var routes []spec.TurnableRouteSpec
@@ -128,7 +127,7 @@ func (t *Topology) grant(in db.Inbound, si spec.Inbound, u db.User, squadIDs []i
 	g := &spec.TunnelGrant{Routes: map[string]spec.TunnelName{}, Platforms: platforms}
 	for i, r := range routes {
 		vars := t.routePlaceholders(ep, user, r)
-		name := spec.TunnelName{Name: routeName(vars, r, several, in.Tag)}
+		name := spec.TunnelName{Name: routeName(vars, r.Name, several, in.Tag)}
 		switch c := r.Combine; {
 		case c != nil:
 			name.Strategy = firstNonEmpty(c.Strategy, spec.CombineConcat)

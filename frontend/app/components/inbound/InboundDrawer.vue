@@ -740,10 +740,12 @@ function rulesOf(f: Form): Record<string, string | undefined> {
         const at = (k: string) => `options.t_routes.${i}.${k}`
         e[at('id')] = checkTunnelId(routes, i, 'Another destination already uses this id')
         e[at('name')] = checkPlaceholders(r.name, routeNamePlaceholders)
+        e[at('vpn_remark')] = checkPlaceholders(r.vpn_remark, routeNamePlaceholders)
         if (r.combine?.strategy === 'force') e[at('combine.override')] = checkRequired(r.combine.override, 'Write the name to use') ?? checkPlaceholders(r.combine.override, routeNamePlaceholders)
         const kind = r.kind || 'external'
-        // a destination that leads to an inbound takes its address from it, the panel fills it in
+        // a destination that leads to an inbound takes its address from it unless overridden
         if (kind !== 'inbound') e[at('target')] = checkRequired(r.target, 'Where does it lead?') ?? checkHostPort(r.target)
+        else if (r.target_override && r.target) e[at('target')] = checkHostPort(r.target)
         if (kind === 'inbound' && !r.inbound_id) e[at('inbound_id')] = 'Pick the inbound this destination leads to'
         if (kind === 'custom') {
           e[at('url')] = checkRequired(r.url, 'Write the link other apps should get')

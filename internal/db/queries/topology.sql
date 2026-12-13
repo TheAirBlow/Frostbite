@@ -29,11 +29,11 @@ SELECT * FROM hosts WHERE inbound_id = $1 ORDER BY sort, id;
 SELECT * FROM hosts WHERE id = $1;
 
 -- name: CreateHost :one
-INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, turnable_remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
+INSERT INTO hosts (inbound_id, bridge_inbound_id, remark, vpn_remark, address, port, sni, host, path, alpn, fingerprint, insecure, mux, fragment, enabled, sort, security)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *;
 
 -- name: UpdateHost :one
-UPDATE hosts SET remark = $2, turnable_remark = $3, address = $4, port = $5, sni = $6, host = $7, path = $8, alpn = $9, fingerprint = $10,
+UPDATE hosts SET remark = $2, vpn_remark = $3, address = $4, port = $5, sni = $6, host = $7, path = $8, alpn = $9, fingerprint = $10,
     insecure = $11, mux = $12, fragment = $13, enabled = $14, sort = $15, security = $16
 WHERE id = $1 RETURNING *;
 

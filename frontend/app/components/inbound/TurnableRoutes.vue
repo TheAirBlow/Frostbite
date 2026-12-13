@@ -20,8 +20,8 @@
       </div>
 
       <div class="grid gap-3 sm:grid-cols-5">
-        <FormField class="sm:col-span-3" label="Destination" :name="`options.t_routes.${i}.target`" required>
-          <input :value="displayTarget(r)" class="input w-full font-mono" placeholder="127.0.0.1:51820" inputmode="url" autocomplete="off" :readonly="kindOf(r) === 'inbound'" @input="r.target = ($event.target as HTMLInputElement).value">
+        <FormField class="sm:col-span-3" label="Destination" :name="`options.t_routes.${i}.target`" :hint="kindOf(r) === 'inbound' ? 'Empty uses the inbound address.' : undefined" :required="kindOf(r) !== 'inbound'">
+          <input :value="targetInputValue(r)" class="input w-full font-mono" :placeholder="targetPlaceholder(r)" inputmode="url" autocomplete="off" @input="setTarget(r, ($event.target as HTMLInputElement).value)">
         </FormField>
         <FormField class="sm:col-span-2" label="Network" :name="`options.t_routes.${i}.socket`" required>
           <select v-model="r.socket" class="select w-full">
@@ -68,10 +68,16 @@
             <input :value="r.id" class="input w-full font-mono" placeholder="wg" autocomplete="off" @input="r.id = ($event.target as HTMLInputElement).value.toLowerCase()">
           </FormField>
           <div class="flex flex-col gap-1">
-            <FormField label="Name" :name="`options.t_routes.${i}.name`" hint="Shown in the app. Placeholders work here.">
+            <FormField label="Name" :name="`options.t_routes.${i}.name`" hint="Shown in Turnable. Placeholders work here.">
               <input v-model="r.name" class="input w-full" :placeholder="model.length > 1 ? '{remark} {route}' : '{remark}'">
             </FormField>
             <PlaceholderHelp class="-mt-1" :names="routeNamePlaceholders" title="Name placeholders" :insert="tok => r.name = appendPlaceholder(r.name, tok)" />
+          </div>
+          <div v-if="kindOf(r) !== 'external'" class="flex flex-col gap-1 sm:col-span-2">
+            <FormField label="Remark for VPN apps" :name="`options.t_routes.${i}.vpn_remark`" hint="Shown in VPN apps. Empty uses the host's remark for VPN apps.">
+              <input v-model="r.vpn_remark" class="input w-full" :placeholder="model.length > 1 ? '{remark} {route}' : '{remark}'">
+            </FormField>
+            <PlaceholderHelp class="-mt-1" :names="routeNamePlaceholders" title="Name placeholders" :insert="tok => r.vpn_remark = appendPlaceholder(r.vpn_remark, tok)" />
           </div>
         </div>
 
@@ -110,7 +116,7 @@ import type { Inbound, PanelNode, TurnableRoute } from '~/types/api'
 type Kind = NonNullable<TurnableRoute['kind']>
 type Strategy = NonNullable<TurnableRoute['combine']>['strategy'] | ''
 
-// `nodeId` is the node this inbound runs on: same-node targets use loopback, other nodes use hostname:port
+// `nodeId` is the node this inbound runs on, used to sort this node's inbounds first and filter candidates
 const props = defineProps<{ nodeId?: number }>()
 const model = defineModel<TurnableRoute[]>({ required: true })
 const ctx = inject(formKey, null)
@@ -142,20 +148,37 @@ function effectivePort(target: Inbound): number {
 function targetOf(target: Inbound): string {
   const port = effectivePort(target)
   const targetNode = nodeByDaemon.value.get(target.daemon_id)
-  if (!targetNode || targetNode.id === props.nodeId) {
-    const host = !target.listen || ['0.0.0.0', '::'].includes(target.listen) || port !== target.port ? '127.0.0.1' : target.listen
-    return formatHostPort(host, port)
-  }
   const h = target.hosts.find(x => x.enabled && !x.bridge_inbound_id)
-  return formatHostPort(h?.address || targetNode.address, port)
+  const host = h?.address || targetNode?.address || ''
+  return host ? formatHostPort(host, port) : ''
+}
+
+function inboundTarget(r: TurnableRoute): string {
+  if (kindOf(r) !== 'inbound' || !r.inbound_id) return ''
+  const target = (inbounds.value ?? []).find(i => i.id === r.inbound_id)
+  return target ? targetOf(target) : ''
 }
 
 function displayTarget(r: TurnableRoute): string {
-  if (kindOf(r) === 'inbound' && r.inbound_id) {
-    const target = (inbounds.value ?? []).find(i => i.id === r.inbound_id)
-    if (target) return targetOf(target)
+  if (kindOf(r) === 'inbound') {
+    return r.target_override ? r.target : (inboundTarget(r) || r.target)
   }
   return r.target
+}
+
+function targetInputValue(r: TurnableRoute): string {
+  if (kindOf(r) === 'inbound') return r.target_override ? r.target : ''
+  return r.target
+}
+
+function targetPlaceholder(r: TurnableRoute): string {
+  if (kindOf(r) === 'inbound') return inboundTarget(r) || '127.0.0.1:51820'
+  return '127.0.0.1:51820'
+}
+
+function setTarget(r: TurnableRoute, value: string) {
+  r.target = value
+  if (kindOf(r) === 'inbound') r.target_override = value.trim() !== ''
 }
 
 // inbounds a tunnel can lead to: not relays, not other tunnels; same-node excludes edge, remote excludes unreachable loopback
@@ -194,7 +217,17 @@ function nextPort(): number {
 }
 
 function setKind(r: TurnableRoute, kind: Kind) {
+  const prev = kindOf(r)
+  const fallback = displayTarget(r)
   r.kind = kind
+  if (kind === 'inbound' && prev !== 'inbound') {
+    r.target = ''
+    r.target_override = false
+  }
+  else if (kind !== 'inbound' && prev === 'inbound') {
+    if (!r.target_override && fallback) r.target = fallback
+    r.target_override = false
+  }
   if (kind !== 'external' && !r.local_port) r.local_port = nextPort()
   if (kind === 'custom' && !r.url) r.url = ''
 }
@@ -210,7 +243,7 @@ function pickInbound(r: TurnableRoute, id: number) {
     // the network follows what the inbound speaks
     const udp = ['hysteria2', 'tuic', 'wireguard'].includes(target.protocol) || target.transport?.type === 'kcp'
     r.socket = udp ? 'udp' : 'tcp'
-    r.target = targetOf(target)
+    if (!r.target_override) r.target = ''
   }
 }
 const rootError = computed(() => ctx?.error('options.t_routes') ?? '')

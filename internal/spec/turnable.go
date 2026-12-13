@@ -43,9 +43,11 @@ type TurnablePlatformSpec struct {
 
 // TurnableRouteSpec is one destination a Turnable tunnel can lead to. A client asks for it by its id.
 type TurnableRouteSpec struct {
-	ID      string           `json:"id"`
-	Name    string           `json:"name,omitempty"`    // a template, see RouteNamePlaceholders
-	Target  string           `json:"target"`            // host:port, filled in from the inbound for the "inbound" kind
+	ID             string           `json:"id"`
+	Name           string           `json:"name,omitempty"`            // shown in Turnable, a template, see RouteNamePlaceholders
+	VpnRemark      string           `json:"vpn_remark,omitempty"`      // shown in VPN apps, defaults to the host's VPN remark, see RouteNamePlaceholders
+	Target         string           `json:"target"`                    // host:port, defaults to the inbound's address for the "inbound" kind
+	TargetOverride bool             `json:"target_override,omitempty"` // inbound kind: keep Target as entered instead of following the inbound
 	Socket  string           `json:"socket"`            // tcp or udp
 	Combine *TurnableCombine `json:"combine,omitempty"` // how a link with several destinations is named
 	Squads  []int64          `json:"squads,omitempty"`  // who may use it, everyone on the inbound when empty
@@ -259,6 +261,9 @@ func (o Options) validateTurnableRoutes() error {
 		seen[r.ID] = true
 		if err := CheckPlaceholders(r.Name, RouteNamePlaceholders); err != nil {
 			return Invalid(at("name"), "%s", err)
+		}
+		if err := CheckPlaceholders(r.VpnRemark, RouteNamePlaceholders); err != nil {
+			return Invalid(at("vpn_remark"), "%s", err)
 		}
 		if _, _, err := r.Split(); err != nil {
 			return Invalid(at("target"), "%s", err)
