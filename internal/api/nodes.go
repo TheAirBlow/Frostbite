@@ -400,9 +400,6 @@ func (s *Server) updateDaemon(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	if !enabled {
-		s.Hub.Kick(id)
-	}
 	s.Hub.MarkDirty()
 	s.auditChange(r, "daemon.update", d.Name, cur, d)
 	ok(w, s.newDaemonResponse(d))

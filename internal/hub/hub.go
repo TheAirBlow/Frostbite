@@ -102,13 +102,18 @@ func (h *Hub) Rebuild(ctx context.Context, only int64) error {
 		if only != 0 && id != only {
 			continue
 		}
-		if !d.Enabled {
-			continue
-		}
 
-		sp, err := snap.Build(id)
-		if err == nil {
-			err = checkSpec(sp)
+		var sp spec.Daemon
+		var err error
+		if d.Enabled {
+			sp, err = snap.Build(id)
+			if err == nil {
+				err = checkSpec(sp)
+			}
+		} else {
+			// a disabled daemon gets an empty spec so its core stops instead of serving its last one
+			sp = spec.Daemon{Kind: d.Kind, Log: spec.Log{Level: d.LogLevel}, Disabled: true}
+			err = sp.Validate()
 		}
 		if err != nil {
 			metrics.SpecsBuilt.WithLabelValues("rejected").Inc()

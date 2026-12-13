@@ -185,7 +185,7 @@ export default {
   "Last seen": "آخرین حضور",
   "User changes": "تغییر کاربران",
   "Save changes": "ذخیره تغییرات",
-  "Turning it off disconnects the daemon and stops serving its inbounds.": "خاموش کردن، دیمن را قطع می‌کند و سرویس‌دهی ورودی‌هایش را متوقف می‌کند.",
+  "Turning it off stops the core and everything it serves. The daemon stays connected so it can be turned back on.": "خاموش کردن، هسته و هر چیزی که سرویس می\u200cدهد را متوقف می\u200cکند. دیمن متصل می\u200cماند تا دوباره روشن شود.",
   "Listen on": "گوش دادن روی",
   "Addresses the edge accepts connections on. Inbounds placed behind it share these ports.": "نشانی‌هایی که edge روی آن‌ها اتصال می‌پذیرد. ورودی‌های پشت آن این پورت‌ها را به اشتراک می‌گذارند.",
   "Everything else goes to": "بقیه ترافیک می‌رود به",

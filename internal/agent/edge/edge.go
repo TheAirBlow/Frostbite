@@ -310,6 +310,18 @@ func (r *Runtime) Restart(context.Context) error {
 	return nil
 }
 
+// Stop closes every listener until the panel configures the edge again.
+func (r *Runtime) Stop() error {
+	r.table.Store(&table{})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for addr, ln := range r.listeners {
+		_ = ln.Close()
+		delete(r.listeners, addr)
+	}
+	return nil
+}
+
 // Close stops every listener.
 func (r *Runtime) Close() error {
 	r.mu.Lock()

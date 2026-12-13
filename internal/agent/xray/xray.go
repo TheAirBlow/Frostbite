@@ -58,6 +58,15 @@ func (r *Runtime) Halt() {
 	slog.Error("xray halted by the guard, it stays off until the panel pushes a config or asks for a restart")
 }
 
+// Stop shuts xray down and keeps it off until the panel configures it again.
+func (r *Runtime) Stop() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.halted = true
+	r.stopLocked()
+	return nil
+}
+
 // Alive reports whether xray is running.
 func (r *Runtime) Alive() bool {
 	r.mu.Lock()

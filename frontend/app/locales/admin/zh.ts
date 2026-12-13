@@ -185,7 +185,7 @@ export default {
   "Last seen": "最近在线",
   "User changes": "用户变更",
   "Save changes": "保存更改",
-  "Turning it off disconnects the daemon and stops serving its inbounds.": "关闭后会断开守护进程并停止提供其入站服务。",
+  "Turning it off stops the core and everything it serves. The daemon stays connected so it can be turned back on.": "关闭会停止内核和它提供的一切服务。守护进程保持连接，以便随时重新开启。",
   "Listen on": "监听地址",
   "Addresses the edge accepts connections on. Inbounds placed behind it share these ports.": "Edge 接受连接的地址。位于其后的入站共用这些端口。",
   "Everything else goes to": "其余流量转发到",

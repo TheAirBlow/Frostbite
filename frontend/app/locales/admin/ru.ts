@@ -185,7 +185,7 @@ export default {
   "Last seen": "Был в сети",
   "User changes": "Изменения пользователей",
   "Save changes": "Сохранить изменения",
-  "Turning it off disconnects the daemon and stops serving its inbounds.": "Выключение отключит демон и остановит обслуживание его входящих.",
+  "Turning it off stops the core and everything it serves. The daemon stays connected so it can be turned back on.": "Выключение останавливает ядро и всё, что оно обслуживает. Демон остаётся на связи, чтобы его можно было включить снова.",
   "Listen on": "Слушать на",
   "Addresses the edge accepts connections on. Inbounds placed behind it share these ports.": "Адреса, на которых edge принимает соединения. Входящие за ним делят эти порты.",
   "Everything else goes to": "Всё остальное идёт на",

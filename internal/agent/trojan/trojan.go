@@ -346,6 +346,17 @@ func (r *Runtime) Restart(context.Context) error {
 	return nil
 }
 
+// Stop shuts the listeners and the way out down until the panel configures the proxy again.
+func (r *Runtime) Stop() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.servers {
+		r.stopServer(s)
+	}
+	r.cfg, r.want = nil, nil
+	return r.egress.Close()
+}
+
 // Close stops everything for good.
 func (r *Runtime) Close() error {
 	r.mu.Lock()

@@ -165,6 +165,18 @@ func (r *Runtime) stop() {
 	}
 }
 
+// Stop shuts Caddy and the way out down until the panel configures the proxy again.
+func (r *Runtime) Stop() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cfg != nil {
+		r.stop()
+		r.cfg = nil
+	}
+	gate.CloseEgress()
+	return nil
+}
+
 // Close stops Caddy for good.
 func (r *Runtime) Close() error {
 	r.mu.Lock()

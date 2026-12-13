@@ -297,6 +297,16 @@ func (r *Runtime) Restart(ctx context.Context) error {
 // Logs returns the tail of the log.
 func (r *Runtime) Logs(lines int) string { return r.logs.Tail(lines) }
 
+// Stop shuts every server down until the panel configures the daemon again.
+func (r *Runtime) Stop() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for tag, s := range r.servers {
+		r.stop(tag, s)
+	}
+	return nil
+}
+
 // Close stops everything.
 func (r *Runtime) Close() error {
 	r.mu.Lock()

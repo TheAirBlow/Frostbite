@@ -109,6 +109,18 @@ func (r *Runtime) Alive() bool {
 	return len(r.servers) > 0
 }
 
+// Stop shuts every listener and the way out down until the panel configures the proxy again.
+func (r *Runtime) Stop() error {
+	r.mu.Lock()
+	for tag, s := range r.servers {
+		s.stop()
+		delete(r.servers, tag)
+	}
+	r.mu.Unlock()
+	r.dropAll()
+	return r.egress.Close()
+}
+
 // Halt stops every listener and drops every connection until the next Apply or Restart.
 func (r *Runtime) Halt() {
 	r.mu.Lock()

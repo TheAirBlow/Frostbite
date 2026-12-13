@@ -2,7 +2,7 @@
 A VPN management panel built around the idea that servers and the panel should not care about each other.
 
 - **Panel** (Go + Postgres) holds users, nodes, inbounds, routing and subscriptions, and serves the web UI.
-- **Daemons** are one small binary per core (`agent-xray`, `agent-singbox`, `agent-mtproto`, `agent-turnable`, `agent-naive`, `agent-trojan`). They dial the panel, get their config pushed, and report usage back. A node can run any mix of them.
+- **Daemons** are one small binary per core (`agent-xray`, `agent-singbox`, `agent-mtproto`, `agent-turnable`, `agent-naive`, `agent-trojan`). They dial the panel, get their config pushed, and report usage back. Turning a daemon off pushes it an empty spec, so its core stops serving and frees its ports, and turning it back on starts the core again. A node can run any mix of them.
 - **Bridges** are first class. A *relay* forwards raw traffic to one of your inbounds. A *chain* is a full server whose traffic leaves through another of your servers, or any proxy from a share link.
 - **Frontend** is a server rendered Nuxt app (Tailwind + daisyUI) in its own container. It is the only thing that is published: it proxies `/api`, subscriptions, `/node` and the daemon websocket to the panel, which has no published port.
 - **Monitoring** is optional: the panel exposes Prometheus metrics and ships a Grafana dashboard.

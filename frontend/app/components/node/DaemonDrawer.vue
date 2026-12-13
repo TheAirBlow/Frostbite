@@ -2,7 +2,7 @@
   <Skeleton v-if="!daemon" :rows="4" />
   <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save()">
     <FormField label="Name" name="name" required><input v-model="form.name" class="input w-full"></FormField>
-    <ToggleRow v-model="form.enabled" label="Enabled" hint="Turning it off disconnects the daemon and stops serving its inbounds." />
+    <ToggleRow v-model="form.enabled" label="Enabled" hint="Turning it off stops the core and everything it serves. The daemon stays connected so it can be turned back on." />
 
     <template v-if="daemon.kind === 'edge'">
       <FormField label="Listen on" name="edge_listen" required hint="Addresses the edge accepts connections on. Inbounds placed behind it share these ports."><ChipInput v-model="form.edge_listen" placeholder=":443" :check="checkListenAddr" /></FormField>

@@ -26,7 +26,7 @@ SELECT * FROM daemons ORDER BY node_id, id;
 SELECT * FROM daemons WHERE id = $1;
 
 -- name: GetDaemonByToken :one
-SELECT * FROM daemons WHERE token_hash = $1 AND enabled;
+SELECT * FROM daemons WHERE token_hash = $1;
 
 -- name: CreateDaemon :one
 INSERT INTO daemons (node_id, kind, name, token_hash) VALUES ($1, $2, $3, $4) RETURNING *;

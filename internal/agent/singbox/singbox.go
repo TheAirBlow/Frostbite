@@ -44,6 +44,14 @@ func (r *Runtime) SetHooks(down, starting func()) {
 	r.onDown, r.onStart = down, starting
 }
 
+// Stop shuts sing-box down and keeps it off until the panel configures it again.
+func (r *Runtime) Stop() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stopLocked()
+	return nil
+}
+
 // Alive reports whether an instance is running.
 func (r *Runtime) Alive() bool {
 	r.mu.Lock()

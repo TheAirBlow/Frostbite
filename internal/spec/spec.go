@@ -56,6 +56,7 @@ type Daemon struct {
 	Final     string          `json:"final"` // outbound tag used when no rule matches
 	Edge      *Edge           `json:"edge,omitempty"`
 	RawPatch  json.RawMessage `json:"raw_patch,omitempty"`
+	Disabled  bool            `json:"disabled,omitempty"` // the panel turned the daemon off, so the core must stay down
 }
 
 // Edge describes a daemon that shares public ports between other daemons by looking at the TLS hello.

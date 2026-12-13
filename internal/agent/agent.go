@@ -45,8 +45,10 @@ type Config struct {
 type Runtime interface {
 	Kind() string
 	CoreVersion() string
-	// Apply makes the core run d. rendered is the native config for it.
+	// Apply makes the core run d, or keeps it stopped when d is disabled. rendered is the native config for it.
 	Apply(ctx context.Context, d spec.Daemon, rendered []byte) error
+	// Stop shuts the core down but leaves the runtime able to Apply again.
+	Stop() error
 	// Stats returns usage since the previous call and who is connected right now.
 	Stats(ctx context.Context) (link.Stats, error)
 	Restart(ctx context.Context) error
@@ -305,6 +307,9 @@ func (a *Agent) apply(ctx context.Context, sp link.Spec, save bool) error {
 	}
 
 	d := sp.Daemon
+	if d.Disabled {
+		return a.applyDisabled(sp, save)
+	}
 	d.Inbounds = slices.Clone(d.Inbounds)
 	a.localize(&d)
 	a.certs.Want(d)
@@ -324,6 +329,30 @@ func (a *Agent) apply(ctx context.Context, sp link.Spec, save bool) error {
 	a.mu.Lock()
 	a.applied, a.lastErr = sp.Revision, ""
 	a.last, a.waits = &sp, waits
+	a.mu.Unlock()
+	if save {
+		if raw, err := json.Marshal(sp); err == nil {
+			if err := writeAtomic(a.specPath(), raw); err != nil {
+				slog.Warn("could not save the spec", "err", err)
+			}
+		}
+	}
+	return nil
+}
+
+// applyDisabled stops the core and its guards, and remembers the spec so a restart keeps it down.
+func (a *Agent) applyDisabled(sp link.Spec, save bool) error {
+	a.guards.Pause()
+	err := a.rt.Stop()
+	a.guards.Want(sp.Daemon)
+	if err != nil {
+		return a.fail(err)
+	}
+	slog.Info("the panel disabled this daemon, the core stays off")
+
+	a.mu.Lock()
+	a.applied, a.lastErr = sp.Revision, ""
+	a.last, a.waits = &sp, nil
 	a.mu.Unlock()
 	if save {
 		if raw, err := json.Marshal(sp); err == nil {
@@ -430,8 +459,14 @@ func (a *Agent) command(ctx context.Context, c link.Cmd) link.Result {
 	res := link.Result{ID: c.ID, OK: true}
 	switch c.Name {
 	case link.CmdRestart:
-		if err := a.rt.Restart(ctx); err != nil {
-			res.OK, res.Error = false, err.Error()
+		a.mu.Lock()
+		off := a.last != nil && a.last.Daemon.Disabled
+		a.mu.Unlock()
+		// a disabled daemon has nothing to bring back until the panel enables it
+		if !off {
+			if err := a.rt.Restart(ctx); err != nil {
+				res.OK, res.Error = false, err.Error()
+			}
 		}
 	case link.CmdLogs:
 		n := 200

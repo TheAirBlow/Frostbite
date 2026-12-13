@@ -176,7 +176,7 @@ func (q *Queries) GetDaemon(ctx context.Context, id int64) (Daemon, error) {
 }
 
 const getDaemonByToken = `-- name: GetDaemonByToken :one
-SELECT id, node_id, kind, name, token_hash, enabled, desired_rev, applied_rev, spec_hash, last_error, last_seen, core_version, agent_version, host_info, log_level, dns_servers, dns_strategy, final_outbound, raw_patch, created_at, edge_listen, edge_default FROM daemons WHERE token_hash = $1 AND enabled
+SELECT id, node_id, kind, name, token_hash, enabled, desired_rev, applied_rev, spec_hash, last_error, last_seen, core_version, agent_version, host_info, log_level, dns_servers, dns_strategy, final_outbound, raw_patch, created_at, edge_listen, edge_default FROM daemons WHERE token_hash = $1
 `
 
 func (q *Queries) GetDaemonByToken(ctx context.Context, tokenHash string) (Daemon, error) {
