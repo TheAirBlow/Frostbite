@@ -15,7 +15,7 @@ func turnableOptions(t *testing.T) Options {
 		t.Fatal(err)
 	}
 	return Options{
-		TCallID: "abc", TTarget: "127.0.0.1:51820", TSocket: "udp",
+		TTarget: "127.0.0.1:51820", TSocket: "udp",
 		TPrivate: base64.StdEncoding.EncodeToString(dk.Bytes()),
 		TPublic:  base64.StdEncoding.EncodeToString(dk.EncapsulationKey().Bytes()),
 	}
@@ -23,18 +23,27 @@ func turnableOptions(t *testing.T) Options {
 
 func TestTurnableInboundValidation(t *testing.T) {
 	cases := map[string]func(o *Options){
-		"valid":                   func(o *Options) {},
-		"no call id":              func(o *Options) { o.TCallID = "" },
-		"unknown platform":        func(o *Options) { o.TPlatform = "example.com" },
-		"unknown wrapper":         func(o *Options) { o.TProto = "tls" },
-		"unknown transport":       func(o *Options) { o.TTransport = "quic" },
-		"tcp without a transport": func(o *Options) { o.TSocket, o.TTransport = "tcp", "none" },
-		"no socket":               func(o *Options) { o.TSocket = "" },
-		"destination is a name":   func(o *Options) { o.TTarget = "localhost:443" },
-		"destination no port":     func(o *Options) { o.TTarget = "127.0.0.1" },
-		"bad public key":          func(o *Options) { o.TPublic = "AAAA" },
-		"bad private key":         func(o *Options) { o.TPrivate = "AAAA" },
-		"unknown encryption":      func(o *Options) { o.TEncryption = "none" },
+		"valid":                 func(o *Options) {},
+		"no socket":             func(o *Options) { o.TSocket = "" },
+		"destination is a name": func(o *Options) { o.TTarget = "localhost:443" },
+		"destination no port":   func(o *Options) { o.TTarget = "127.0.0.1" },
+		"bad public key":        func(o *Options) { o.TPublic = "AAAA" },
+		"bad private key":       func(o *Options) { o.TPrivate = "AAAA" },
+		"unknown cloak":         func(o *Options) { o.TCloak = "tls" },
+		"bad grace":             func(o *Options) { o.TGrace = "soon" },
+		"bad retries":           func(o *Options) { o.TRetries = -2 },
+		"bad gateway":           func(o *Options) { o.TGateway = "https://example.com" },
+		"bad gateway port":      func(o *Options) { o.TGateway = "example.com:0" },
+		"unknown platform":      func(o *Options) { o.TPlatforms = []TurnablePlatformSpec{{ID: "a", Platform: "example.com"}} },
+		"only signaling": func(o *Options) {
+			o.TPlatforms = []TurnablePlatformSpec{{ID: "a", Platform: TurnableVK, SignalingOnly: true}}
+		},
+		"same platform id": func(o *Options) {
+			o.TPlatforms = []TurnablePlatformSpec{{ID: "a", Platform: TurnableVK}, {ID: "a", Platform: TurnableVKTeams}}
+		},
+		"bad platform name": func(o *Options) {
+			o.TPlatforms = []TurnablePlatformSpec{{ID: "a", Platform: TurnableVK, Name: "{route}"}}
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -83,14 +92,17 @@ func TestTurnableRoutesNameTheFieldThatIsWrong(t *testing.T) {
 		routes []TurnableRouteSpec
 		field  string
 	}{
-		"two good routes":   {[]TurnableRouteSpec{good, {ID: "wg", Target: "127.0.0.1:51820", Socket: "udp"}}, ""},
-		"no routes":         {nil, "options.t_routes"},
-		"bad id":            {[]TurnableRouteSpec{{ID: "Web Server", Target: "10.0.0.5:443", Socket: "tcp"}}, "options.t_routes.0.id"},
-		"duplicate id":      {[]TurnableRouteSpec{good, good}, "options.t_routes.1.id"},
-		"second target bad": {[]TurnableRouteSpec{good, {ID: "wg", Target: "nope", Socket: "udp"}}, "options.t_routes.1.target"},
-		"no socket":         {[]TurnableRouteSpec{{ID: "wg", Target: "10.0.0.5:1"}}, "options.t_routes.0.socket"},
-		"tcp over none":     {[]TurnableRouteSpec{{ID: "wg", Target: "10.0.0.5:1", Socket: "tcp", Transport: "none"}}, "options.t_routes.0.transport"},
-		"bad encryption":    {[]TurnableRouteSpec{{ID: "wg", Target: "10.0.0.5:1", Socket: "udp", Encryption: "rot13"}}, "options.t_routes.0.encryption"},
+		"two good routes":      {[]TurnableRouteSpec{good, {ID: "wg", Target: "127.0.0.1:51820", Socket: "udp"}}, ""},
+		"no routes":            {nil, "options.t_routes"},
+		"bad id":               {[]TurnableRouteSpec{{ID: "Web Server", Target: "10.0.0.5:443", Socket: "tcp"}}, "options.t_routes.0.id"},
+		"duplicate id":         {[]TurnableRouteSpec{good, good}, "options.t_routes.1.id"},
+		"second target bad":    {[]TurnableRouteSpec{good, {ID: "wg", Target: "nope", Socket: "udp"}}, "options.t_routes.1.target"},
+		"no socket":            {[]TurnableRouteSpec{{ID: "wg", Target: "10.0.0.5:1"}}, "options.t_routes.0.socket"},
+		"bad strategy":         {[]TurnableRouteSpec{{ID: "wg", Target: "10.0.0.5:1", Socket: "udp", Combine: &TurnableCombine{Strategy: "pick"}}}, "options.t_routes.0.combine.strategy"},
+		"force without a name": {[]TurnableRouteSpec{{ID: "wg", Target: "10.0.0.5:1", Socket: "udp", Combine: &TurnableCombine{Strategy: CombineForce}}}, "options.t_routes.0.combine.override"},
+		"same suggested port": {[]TurnableRouteSpec{
+			{ID: "a", Target: "127.0.0.1:1", Socket: "udp", LocalPort: 9}, {ID: "b", Target: "127.0.0.1:2", Socket: "udp", LocalPort: 9},
+		}, "options.t_routes.1.local_port"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -111,18 +123,10 @@ func TestTurnableRoutesNameTheFieldThatIsWrong(t *testing.T) {
 	}
 }
 
-func TestTurnableCallIDErrorPointsAtItsField(t *testing.T) {
-	o := turnableOptions(t)
-	o.TCallID = ""
-	if got := fieldOf(o.validateTurnable()); got != "options.t_call_id" {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestOlderFlatDestinationBecomesTheMainRoute(t *testing.T) {
 	o := turnableOptions(t) // uses TTarget and TSocket
 	routes := o.TurnableRoutes()
-	if len(routes) != 1 || routes[0].ID != TurnableRoute || routes[0].Target != "127.0.0.1:51820" || routes[0].Transport != TurnableTransport {
+	if len(routes) != 1 || routes[0].ID != TurnableRoute || routes[0].Target != "127.0.0.1:51820" {
 		t.Fatalf("got %+v", routes)
 	}
 	m := o.MigrateTurnable()

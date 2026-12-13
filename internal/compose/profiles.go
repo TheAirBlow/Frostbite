@@ -39,12 +39,7 @@ const (
 
 // Profiles lists every connection a user may use, given the squads they are in.
 func (t *Topology) Profiles(u db.User, squadIDs []int64, mode ProfileMode) []Profile {
-	allowed := map[int64]bool{}
-	for _, sq := range squadIDs {
-		for _, id := range t.SquadInbounds[sq] {
-			allowed[id] = true
-		}
-	}
+	allowed := t.allowedInbounds(squadIDs)
 
 	var ids []int64
 	for id := range allowed {
@@ -76,19 +71,16 @@ func (t *Topology) Profiles(u db.User, squadIDs []int64, mode ProfileMode) []Pro
 			continue
 		}
 
-		isTurnable := in.Protocol == spec.ProtoTurnable
-		if mode == ModeTurnable && !isTurnable {
+		if in.Protocol == spec.ProtoTurnable {
+			out = append(out, t.tunnelProfiles(in, u, squadIDs, mode)...)
 			continue
 		}
-		si := t.specInbound(in)
+		if mode == ModeTurnable {
+			continue
+		}
+		si := specInbound(in)
 		// a loopback inbound is only reachable through a host that names the proxy in front of it
 		if si.IsLoopback() && !slices.ContainsFunc(t.Hosts[id], func(h db.Host) bool { return h.Enabled && h.Address != "" }) {
-			continue
-		}
-		if isTurnable && mode != ModeTurnable {
-			out = append(out, t.localProfiles(in, si, node, u, allowed)...)
-		}
-		if isTurnable && mode == ModeStandard {
 			continue
 		}
 		user := UserFor(si, u)
@@ -112,15 +104,9 @@ func (t *Topology) Profiles(u db.User, squadIDs []int64, mode ProfileMode) []Pro
 				}
 				up.Inner = &inner
 			}
-			if isTurnable {
-				up.Options.TRoutes = t.namedRoutes(si, ep, user)
-			}
 			p := Profile{
 				Upstream: up, NodeID: node.ID, NodeName: node.Name, InboundID: id, HostID: h.ID, Country: node.Country,
 				Bridge: h.BridgeInboundID != nil,
-			}
-			if isTurnable {
-				p.Via = "turnable"
 			}
 			out = append(out, p)
 		}
@@ -144,15 +130,6 @@ func (t *Topology) detourOf(in db.Inbound, u db.User, outer share.Endpoint) (spe
 		return inner, true
 	}
 	return spec.Upstream{}, false
-}
-
-// specInbound is specInbound with the destinations of a Turnable inbound resolved against the current topology.
-func (t *Topology) specInbound(in db.Inbound) spec.Inbound {
-	si := specInbound(in)
-	if in.Protocol == spec.ProtoTurnable {
-		si.Options = t.ResolveRoutes(si.Options)
-	}
-	return si
 }
 
 // LoopbackTarget is where something on the same node reaches an inbound.
@@ -185,14 +162,15 @@ func (t *Topology) ResolveRoutes(o spec.Options) spec.Options {
 
 // localProfiles are the connections ordinary apps get for the destinations of a Turnable inbound: ones that point at
 // the port the Turnable app listens on, in whatever form the thing behind the tunnel needs.
-func (t *Topology) localProfiles(in db.Inbound, si spec.Inbound, node db.Node, u db.User, allowed map[int64]bool) []Profile {
-	ep := share.Endpoint{Inbound: si, Host: hostFor(t.Hosts[in.ID]), NodeAddress: node.Address, NodeName: node.Name, Country: node.Country, Username: u.Username}
-	user := UserFor(si, u)
+func (t *Topology) localProfiles(in db.Inbound, si spec.Inbound, node db.Node, u db.User, user spec.User, allowed map[int64]bool) []Profile {
+	ep := t.tunnelEndpoint(in, u)
 	var out []Profile
-	for _, r := range t.namedRoutes(si, ep, user) {
-		if !r.IsLocal() {
+	for _, r := range si.Options.TurnableRoutes() {
+		name, granted := user.Tunnel.Routes[r.ID]
+		if !granted || !r.IsLocal() {
 			continue
 		}
+		r.Name = name.Name
 		var (
 			up spec.Upstream
 			ok bool
@@ -255,23 +233,6 @@ func localCustom(r spec.TurnableRouteSpec, vars spec.Placeholders, cred spec.Use
 	up.RawLink, up.Name = link, r.Name
 	return up, true
 }
-
-// namedRoutes lists the destinations of a Turnable inbound with their name templates filled in, as seen through
-// one of its hosts.
-func (t *Topology) namedRoutes(si spec.Inbound, ep share.Endpoint, user spec.User) []spec.TurnableRouteSpec {
-	routes := si.Options.TurnableRoutes()
-	for i, r := range routes {
-		tpl := r.Name
-		if tpl == "" {
-			tpl = DefaultRouteName
-		}
-		routes[i].Name = t.routePlaceholders(ep, user, r).Expand(tpl)
-	}
-	return routes
-}
-
-// DefaultRouteName is the name of a Turnable destination that has none: the remark of the tunnel's host.
-const DefaultRouteName = "{remark}"
 
 // routePlaceholders are the values the name and link of a destination can refer to. Plain names describe the Turnable
 // inbound; names with @ describe the inbound the destination leads to. See spec.RouteNamePlaceholders.

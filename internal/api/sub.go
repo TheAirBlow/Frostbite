@@ -1,8 +1,10 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -200,6 +202,9 @@ func deviceOf(r *http.Request) deviceInfo {
 	}
 }
 
+// errRefused ends a fetch a Turnable app must not get a new subscription from.
+var errRefused = errors.New("subscription refused")
+
 // subProfiles returns the connections to serve, or a single notice profile when the user can't connect.
 func (s *Server) subProfiles(ctx context.Context, u db.User, set SubSettings, dev deviceInfo, mode compose.ProfileMode) ([]compose.Profile, string, error) {
 	reason := ""
@@ -211,10 +216,24 @@ func (s *Server) subProfiles(ctx context.Context, u db.User, set SubSettings, de
 	case "limited":
 		reason = "Traffic limit reached"
 	}
-	if reason == "" && u.DeviceLimit > 0 {
-		reason = s.deviceCheck(ctx, u, set, dev)
+	refused := ""
+	if u.DeviceLimit > 0 && (reason == "" || mode == compose.ModeTurnable) {
+		refused = s.deviceCheck(ctx, u, set, dev)
 	}
-	if reason != "" {
+
+	if mode == compose.ModeTurnable && (reason != "" || refused != "") {
+		// A Turnable app cannot read a notice profile. Cut off by status it keeps its own links, which the servers no
+		// longer accept, and shows the announcement. A refused device gets nothing.
+		profiles, err := s.profilesOf(ctx, u, mode)
+		if err != nil || len(profiles) == 0 {
+			return nil, cmp.Or(reason, refused), err
+		}
+		if refused != "" {
+			return nil, refused, fmt.Errorf("%w: %s", errRefused, refused)
+		}
+		return profiles, reason, nil
+	}
+	if reason = cmp.Or(reason, refused); reason != "" {
 		if !set.NoticeProfiles {
 			return nil, reason, nil
 		}
@@ -302,7 +321,11 @@ func (s *Server) serveSub(w http.ResponseWriter, r *http.Request) {
 	doc, err := s.buildSub(r.Context(), u, r.UserAgent(), format, deviceOf(r))
 	if err != nil {
 		metrics.SubRequests.WithLabelValues(subFormatLabel(format), "error").Inc()
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, errRefused) {
+			status = http.StatusForbidden
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	label := subFormatLabel(doc.Format)

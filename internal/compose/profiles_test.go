@@ -4,9 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	tconfig "github.com/theairblow/turnable/pkg/config"
+
 	"frostbite/internal/db"
 	"frostbite/internal/keys"
 	"frostbite/internal/spec"
+	"frostbite/internal/tunnel"
 )
 
 // turnableTopology is one node with an xray daemon, a Turnable daemon, and a Turnable inbound whose destinations
@@ -27,7 +30,7 @@ func turnableTopology(t *testing.T) (*Topology, db.User) {
 			// only reachable through the tunnel
 			100: {ID: 100, DaemonID: 10, Tag: "vless-inner", Protocol: spec.ProtoVLESS, Listen: "127.0.0.1", Port: 8443, Transport: spec.Transport{Type: "tcp"}, Security: reality, Enabled: true},
 			101: {ID: 101, DaemonID: 11, Tag: "turn", Protocol: spec.ProtoTurnable, Listen: "0.0.0.0", Port: 56000, Enabled: true, Options: spec.Options{
-				TCallID: "abc", TPrivate: pair.Private, TPublic: pair.Public,
+				TPrivate: pair.Private, TPublic: pair.Public,
 				TRoutes: []spec.TurnableRouteSpec{
 					{ID: "vpn", Name: "Via tunnel", Kind: spec.RouteInbound, InboundID: 100, Socket: "tcp", LocalPort: 10800},
 					{ID: "wg", Target: "127.0.0.1:51820", Socket: "udp"},
@@ -77,8 +80,8 @@ func TestOrdinaryAppsGetConnectionsToTheLocalPort(t *testing.T) {
 	if !strings.HasPrefix(hand.RawLink, "socks://alice:") || !strings.Contains(hand.RawLink, "@127.0.0.1:10801#") {
 		t.Fatalf("placeholders were not filled in: %q", hand.RawLink)
 	}
-	if hand.Name != "Frankfurt turnable" {
-		t.Fatalf("a destination without a name takes the tunnel's remark, got %q", hand.Name)
+	if hand.Name != "Frankfurt turn hand" {
+		t.Fatalf("a destination without a name takes the tunnel's remark and its id, got %q", hand.Name)
 	}
 }
 
@@ -107,22 +110,169 @@ func TestAtPlaceholdersComeFromTheTargetInbound(t *testing.T) {
 	in.Options.TRoutes[1].Name = "{@remark}"
 	topo.Inbounds[101] = in
 
-	routes := topo.Profiles(u, []int64{1}, ModeTurnable)[0].Options.TRoutes
-	if want := "vless-inner 🇩🇪 Reality vless Frankfurt DE 🇩🇪 vpn.example.com:8443"; routes[0].Name != want {
-		t.Fatalf("got %q, want %q", routes[0].Name, want)
+	cfg := clientConfig(t, topo.Profiles(u, []int64{1}, ModeTurnable)[0])
+	if want := "vless-inner 🇩🇪 Reality vless Frankfurt DE 🇩🇪 vpn.example.com:8443"; cfg.Routes["vpn"].Name != want {
+		t.Fatalf("got %q, want %q", cfg.Routes["vpn"].Name, want)
 	}
 	// a destination that is not an inbound falls back to the tunnel's remark
-	if routes[1].Name != "Frankfurt turnable" {
-		t.Fatalf("got %q", routes[1].Name)
+	if cfg.Routes["wg"].Name != "Frankfurt turn" {
+		t.Fatalf("got %q", cfg.Routes["wg"].Name)
 	}
 }
 
-func TestTurnableLinkCarriesRouteNames(t *testing.T) {
+// clientConfig reads a profile's link back with Turnable's own parser.
+func clientConfig(t *testing.T, p Profile) *tconfig.ClientConfig {
+	t.Helper()
+	cfg, err := tconfig.ParseClientConfig([]byte(p.RawLink))
+	if err != nil {
+		t.Fatalf("turnable cannot read our link %q: %v", p.RawLink, err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("the link does not validate: %v", err)
+	}
+	return cfg
+}
+
+// editTunnel changes the options of the Turnable inbound of a test topology.
+func editTunnel(topo *Topology, f func(o *spec.Options)) {
+	in := topo.Inbounds[101]
+	f(&in.Options)
+	topo.Inbounds[101] = in
+}
+
+func TestTurnableLinkCarriesRouteNamesAndTheGateway(t *testing.T) {
 	topo, u := turnableTopology(t)
 	got := topo.Profiles(u, []int64{1}, ModeTurnable)
-	routes := got[0].Options.TRoutes
-	if routes[0].Name != "Via tunnel" || routes[1].Name != "Frankfurt turnable" {
-		t.Fatalf("got %q and %q", routes[0].Name, routes[1].Name)
+	cfg := clientConfig(t, got[0])
+	if cfg.Routes["vpn"].Name != "Via tunnel" || cfg.Routes["wg"].Name != "Frankfurt turn wg" {
+		t.Fatalf("got %+v", cfg.Routes)
+	}
+	if cfg.Name != "Frankfurt turn" || got[0].Name != cfg.Name {
+		t.Fatalf("a link with several destinations is named after the inbound, got %q and %q", cfg.Name, got[0].Name)
+	}
+	srv := cfg.Servers["turn"]
+	if srv.Gateway != "vpn.example.com:56000" || srv.Cloak != "srtp" {
+		t.Fatalf("server is wrong: %+v", srv)
+	}
+	if ids := srv.Platforms.IDs(); len(ids) != 1 || ids[0] != spec.TurnableVKTeams {
+		t.Fatalf("platforms are wrong: %v", ids)
+	}
+	if cfg.Routes["vpn"].PortHint != 10800 || cfg.Routes["wg"].PortHint != 0 {
+		t.Fatalf("port hints are wrong: %+v", cfg.Routes)
+	}
+	if strings.Contains(got[0].RawLink, topo.Inbounds[101].Options.TPrivate) || got[0].Options.TPrivate != "" {
+		t.Fatal("the server's private key must never reach a client")
+	}
+}
+
+func TestTurnableGatewayCanBeSet(t *testing.T) {
+	topo, u := turnableTopology(t)
+	for given, want := range map[string]string{"203.0.113.9": "203.0.113.9:56000", "relay.example.com:443": "relay.example.com:443"} {
+		editTunnel(topo, func(o *spec.Options) { o.TGateway = given })
+		if got := clientConfig(t, topo.Profiles(u, []int64{1}, ModeTurnable)[0]).Servers["turn"].Gateway; got != want {
+			t.Fatalf("%q: got %q", given, got)
+		}
+	}
+}
+
+func TestCombinedNameFollowsTheDestinationsSettings(t *testing.T) {
+	topo, u := turnableTopology(t)
+	editTunnel(topo, func(o *spec.Options) {
+		o.TRoutes[1].Name = "WG"
+		o.TRoutes[1].Combine = &spec.TurnableCombine{Delimiter: " + ", Priority: 5}
+		o.TRoutes[2].Name = "Hand"
+	})
+	if got := clientConfig(t, topo.Profiles(u, []int64{1}, ModeTurnable)[0]).Name; got != "WG + Hand + Via tunnel" {
+		t.Fatalf("got %q", got)
+	}
+	editTunnel(topo, func(o *spec.Options) {
+		o.TRoutes[1].Combine = &spec.TurnableCombine{Strategy: spec.CombineForce, Override: "All of {user}"}
+	})
+	if got := clientConfig(t, topo.Profiles(u, []int64{1}, ModeTurnable)[0]).Name; got != "All of alice" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSplitListsEachDestinationOnItsOwn(t *testing.T) {
+	topo, u := turnableTopology(t)
+	editTunnel(topo, func(o *spec.Options) { o.TSplit = true })
+	got := topo.Profiles(u, []int64{1}, ModeTurnable)
+	if len(got) != 3 {
+		t.Fatalf("got %d profiles", len(got))
+	}
+	for i, id := range []string{"vpn", "wg", "hand"} {
+		cfg := clientConfig(t, got[i])
+		if _, ok := cfg.Routes[id]; !ok || len(cfg.Routes) != 1 {
+			t.Fatalf("profile %d should carry only %s: %+v", i, id, cfg.Routes)
+		}
+	}
+	if got[0].Name != "Via tunnel" || got[1].Name != "Frankfurt turn wg" {
+		t.Fatalf("names are wrong: %q %q", got[0].Name, got[1].Name)
+	}
+}
+
+func TestSquadsLimitDestinationsAndPlatforms(t *testing.T) {
+	topo, u := turnableTopology(t)
+	editTunnel(topo, func(o *spec.Options) {
+		o.TPlatforms = []spec.TurnablePlatformSpec{
+			{ID: "teams", Platform: spec.TurnableVKTeams},
+			{ID: "vk", Platform: spec.TurnableVK, Name: "VK for {user}", Squads: []int64{1}},
+		}
+		o.TRoutes[1].Squads = []int64{1}
+	})
+
+	all := clientConfig(t, topo.Profiles(u, []int64{1}, ModeTurnable)[0])
+	if len(all.Routes) != 3 || all.Servers["turn"].Platforms.Len() != 2 {
+		t.Fatalf("a squad member gets everything: %+v", all)
+	}
+	if e, _ := all.Servers["turn"].Platforms.Get("vk"); e.Name != "VK for alice" || e.Peers() != spec.TurnablePeers {
+		t.Fatalf("platform is wrong: %+v", e)
+	}
+
+	limited := clientConfig(t, topo.Profiles(u, []int64{2}, ModeTurnable)[0])
+	if _, ok := limited.Routes["wg"]; ok {
+		t.Fatal("a destination of another squad was handed out")
+	}
+	// squad 2 has no access to the inbound behind "vpn" either
+	if len(limited.Routes) != 1 || limited.Servers["turn"].Platforms.Len() != 1 {
+		t.Fatalf("got %+v", limited)
+	}
+
+	editTunnel(topo, func(o *spec.Options) { o.TPlatforms[0].Squads = []int64{1} })
+	if got := topo.Profiles(u, []int64{2}, ModeTurnable); len(got) != 0 {
+		t.Fatalf("a user with no platform left gets nothing: %+v", got)
+	}
+}
+
+func TestTheDaemonGetsTheSameLinkAsTheUser(t *testing.T) {
+	topo, u := turnableTopology(t)
+	editTunnel(topo, func(o *spec.Options) { o.TRoutes[1].Squads = []int64{1} })
+	topo.byDaemon = map[int64][]db.Inbound{11: {topo.Inbounds[101]}}
+	other := db.User{ID: 6, Username: "bob", Uuid: "22222222-2222-4222-8222-222222222222", Password: "other"}
+	snap := &Snapshot{
+		Topology: topo, userByID: map[int64]db.User{u.ID: u, other.ID: other},
+		inboundUsers: map[int64][]int64{101: {u.ID, other.ID}}, userSquads: map[int64][]int64{u.ID: {1}, other.ID: {2}},
+	}
+	d, err := snap.Build(11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := d.Inbounds[0]
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Users) != 2 || in.Users[0].Tunnel == nil {
+		t.Fatalf("users are wrong: %+v", in.Users)
+	}
+	if _, ok := in.Users[1].Tunnel.Routes["wg"]; ok {
+		t.Fatal("the daemon was told to allow a destination the user's squads do not")
+	}
+	link, _, err := tunnel.ClientLink(in, in.Users[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := topo.Profiles(u, []int64{1}, ModeTurnable)[0].RawLink; link != want {
+		t.Fatal("the daemon and the panel disagree about the user's link")
 	}
 }
 

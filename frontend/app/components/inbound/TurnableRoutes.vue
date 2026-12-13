@@ -53,37 +53,50 @@
         </FormField>
         <PlaceholderHelp v-if="kindOf(r) === 'custom'" class="-mt-2" :names="routeUrlPlaceholders" title="Link placeholders" />
 
-        <FormField v-if="kindOf(r) !== 'external'" label="Port on the device" :name="`options.t_routes.${i}.local_port`" hint="Local port of the Turnable app." required>
-          <input v-model.number="r.local_port" type="number" min="1" max="65535" class="input w-full" placeholder="10800">
+        <FormField label="Port on the device" :name="`options.t_routes.${i}.local_port`" :hint="kindOf(r) === 'external' ? 'Local port the Turnable app suggests. Empty leaves it to the app.' : 'Local port of the Turnable app.'" :required="kindOf(r) !== 'external'">
+          <input :value="r.local_port || ''" type="number" min="1" max="65535" class="input w-full" placeholder="10800" @input="r.local_port = Number(($event.target as HTMLInputElement).value) || 0">
         </FormField>
       </div>
 
-      <Advanced :title="$t('Id, name and tunnel options')">
+      <SquadPicker :model-value="r.squads ?? []" @update:model-value="r.squads = $event" />
+
+      <Advanced title="Id and names">
         <div class="grid gap-3 sm:grid-cols-2">
           <FormField label="Id" :name="`options.t_routes.${i}.id`" hint="Apps refer to the destination by this. Lowercase letters, digits, - and _." required>
             <input :value="r.id" class="input w-full font-mono" placeholder="wg" autocomplete="off" @input="r.id = ($event.target as HTMLInputElement).value.toLowerCase()">
           </FormField>
           <div class="flex flex-col gap-1">
             <FormField label="Name" :name="`options.t_routes.${i}.name`" hint="Shown in the app. Placeholders work here.">
-              <input v-model="r.name" class="input w-full" placeholder="{remark}">
+              <input v-model="r.name" class="input w-full" :placeholder="model.length > 1 ? '{remark} {route}' : '{remark}'">
             </FormField>
             <PlaceholderHelp class="-mt-1" :names="routeNamePlaceholders" title="Name placeholders" :insert="tok => r.name = appendPlaceholder(r.name, tok)" />
           </div>
-          <FormField label="Transport" :name="`options.t_routes.${i}.transport`" hint="How packets are carried inside the tunnel.">
-            <select v-model="r.transport" class="select w-full">
-              <option value="mpath">{{ $t('mpath, spreads over connections') }}</option>
-              <option value="kcp">{{ $t('kcp, fast and lossy networks') }}</option>
-              <option value="sctp">{{ $t('sctp') }}</option>
-              <option value="none">{{ $t('none, raw datagrams (UDP only)') }}</option>
-            </select>
-          </FormField>
-          <FormField label="Encryption" :name="`options.t_routes.${i}.encryption`" hint="Full also encrypts every packet after the handshake.">
-            <select v-model="r.encryption" class="select w-full">
-              <option value="handshake">{{ $t('handshake only') }}</option>
-              <option value="full">{{ $t('full') }}</option>
-            </select>
-          </FormField>
         </div>
+
+        <template v-if="model.length > 1">
+          <FormField label="Name of a combined link" :name="`options.t_routes.${i}.combine.strategy`" hint="For a link with several destinations. The highest priority destination with a setting decides.">
+            <select class="select w-full" :value="r.combine ? r.combine.strategy || 'concat' : ''" @change="setStrategy(r, ($event.target as HTMLSelectElement).value as Strategy)">
+              <option value="">{{ $t('No say, leave it to others') }}</option>
+              <option value="concat">{{ $t('Join all the names') }}</option>
+              <option value="first">{{ $t('Name of the highest priority destination') }}</option>
+              <option value="force">{{ $t('A fixed name') }}</option>
+            </select>
+          </FormField>
+          <div v-if="r.combine" class="grid gap-3 sm:grid-cols-2">
+            <FormField label="Priority" :name="`options.t_routes.${i}.combine.priority`" hint="Higher numbers decide and come first.">
+              <input v-model.number="r.combine.priority" type="number" class="input w-full" placeholder="0">
+            </FormField>
+            <FormField v-if="(r.combine.strategy || 'concat') === 'concat'" label="Separator" :name="`options.t_routes.${i}.combine.delimiter`" hint="A comma and a space when empty.">
+              <input v-model="r.combine.delimiter" class="input w-full" placeholder=", ">
+            </FormField>
+            <div v-if="r.combine.strategy === 'force'" class="flex flex-col gap-1 sm:col-span-2">
+              <FormField label="Fixed name" :name="`options.t_routes.${i}.combine.override`" required>
+                <input v-model="r.combine.override" class="input w-full" placeholder="{remark}">
+              </FormField>
+              <PlaceholderHelp class="-mt-1" :names="routeNamePlaceholders" title="Name placeholders" :insert="tok => r.combine!.override = appendPlaceholder(r.combine!.override, tok)" />
+            </div>
+          </div>
+        </template>
       </Advanced>
     </article>
   </section>
@@ -93,6 +106,7 @@
 import type { Inbound, PanelNode, TurnableRoute } from '~/types/api'
 
 type Kind = NonNullable<TurnableRoute['kind']>
+type Strategy = NonNullable<TurnableRoute['combine']>['strategy'] | ''
 
 // `nodeId` is the node this inbound runs on: a tunnel only reaches inbounds next to it
 const props = defineProps<{ nodeId?: number }>()
@@ -123,6 +137,10 @@ function setKind(r: TurnableRoute, kind: Kind) {
   if (kind === 'custom' && !r.url) r.url = ''
 }
 
+function setStrategy(r: TurnableRoute, strategy: Strategy) {
+  r.combine = strategy ? { ...r.combine, strategy } : null
+}
+
 function pickInbound(r: TurnableRoute, id: number) {
   const target = candidates.value.find(c => c.id === id)
   r.inbound_id = id
@@ -130,9 +148,8 @@ function pickInbound(r: TurnableRoute, id: number) {
     // the network follows what the inbound speaks
     const udp = ['hysteria2', 'tuic', 'wireguard'].includes(target.protocol) || target.transport?.type === 'kcp'
     r.socket = udp ? 'udp' : 'tcp'
-    if (r.socket === 'tcp' && r.transport === 'none') r.transport = 'mpath'
+    r.target = `${!target.listen || ['0.0.0.0', '::'].includes(target.listen) ? '127.0.0.1' : target.listen}:${target.port}`
   }
-  if (target) r.target = `${!target.listen || ['0.0.0.0', '::'].includes(target.listen) ? '127.0.0.1' : target.listen}:${target.port}`
 }
 const rootError = computed(() => ctx?.error('options.t_routes') ?? '')
 
@@ -140,7 +157,7 @@ function add() {
   const taken = new Set(model.value.map(r => r.id))
   let n = model.value.length + 1
   while (taken.has(`route-${n}`)) n++
-  model.value = [...model.value, { id: `route-${n}`, name: '', target: '', socket: 'udp', transport: 'mpath', encryption: 'handshake', kind: 'external' }]
+  model.value = [...model.value, { id: `route-${n}`, name: '', target: '', socket: 'udp', kind: 'external' }]
 }
 
 function remove(i: number) {

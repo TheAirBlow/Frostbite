@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col gap-3">
     <p class="text-base-content/60 text-sm">
-      {{ $t('One host per entry point. Each becomes its own profile.') }}
+      {{ inbound.protocol === 'turnable' ? $t('A tunnel has one entry point. Only the first enabled host is used, for its address, port and remark.') : $t('One host per entry point. Each becomes its own profile.') }}
     </p>
 
     <div v-for="h in hosts" :key="h.id" class="surface p-3">

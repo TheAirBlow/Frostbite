@@ -158,11 +158,11 @@ var presets = []preset{
 		},
 	},
 	{
-		ID: "turnable-vk", Label: "Turnable over VK", Group: "Other", Cores: []string{"turnable"},
-		Description: "Hides a tunnel in a public VK call and leads it to a destination on this node, like a WireGuard inbound. More destinations can be added afterwards.",
+		ID: "turnable", Label: "Turnable tunnel", Group: "Other", Cores: []string{"turnable"},
+		Description: "Hides a tunnel inside a call and leads it to a destination on this node, like a WireGuard inbound. More platforms and destinations can be added afterwards.",
 		Params: []presetParam{
 			pPort("56000"),
-			{Key: "call", Label: "Call ID", Hint: "The code at the end of a vk.com/call/join/ link", Kind: "string", Required: true},
+			{Key: "platform", Label: "Call platform", Default: spec.TurnableVKTeams, Kind: "string", Options: []string{spec.TurnableVKTeams, spec.TurnableVK}, Labels: []string{"VK Teams", "VK"}},
 			{Key: "target", Label: "Destination", Hint: "Where the tunnel leads, as ip:port", Default: "127.0.0.1:51820", Kind: "string"},
 			{Key: "socket", Label: "Network", Hint: "What the destination speaks", Default: "udp", Kind: "string", Options: []string{"udp", "tcp"}},
 		},
@@ -171,15 +171,15 @@ var presets = []preset{
 			if err != nil {
 				return err
 			}
+			platform := p.str("platform", spec.TurnableVKTeams)
 			req.Protocol, req.Port = spec.ProtoTurnable, int32(p.num("port", 56000))
 			req.Security = spec.Security{Type: spec.SecurityNone}
 			req.Options = spec.Options{
-				TPlatform: spec.TurnablePlatform, TCallID: p.str("call", ""), TProto: spec.TurnableProto,
+				TPlatforms: []spec.TurnablePlatformSpec{{ID: platform, Platform: platform, Peers: spec.TurnablePeers}},
 				TRoutes: []spec.TurnableRouteSpec{{
 					ID: spec.TurnableRoute, Target: p.str("target", "127.0.0.1:51820"), Socket: p.str("socket", "udp"),
-					Transport: spec.TurnableTransport, Encryption: spec.TurnableEncryption,
 				}},
-				TPeers: spec.TurnablePeers, TPrivate: pair.Private, TPublic: pair.Public,
+				TPrivate: pair.Private, TPublic: pair.Public,
 			}
 			return nil
 		},

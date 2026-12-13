@@ -5,7 +5,7 @@ Done: panel, Xray / sing-box / edge daemons, nodes, inbounds, hosts, squads and 
 ## Not done yet
 - MTProto: only tested against a client written for the tests and the panel round trip. Fake TLS, secrets and relaying work there, but a real Telegram client has not been tried; it connects straight to Telegram's data centers, with no ad tag
 - DNS tunnel daemons (dnstt, slipstream): no per-user accounting is possible and clients have no share link format, so there is little for the panel to manage
-- Turnable: never run against a real VK call, and no Turnable client has tried the panel's links beyond parsing them. Only relay mode on VK exists, and a captcha that cannot be solved automatically needs a manual solve on port 1984 of the node
+- Turnable: never run against a real VK or VK Teams call. Panel links have only been tried with a Turnable client over a stand-in platform on loopback. VK's SFU mode is not implemented in Turnable, and its `public` flag is not exposed because squads decide who gets access
 - PROXY protocol for sing-box inbounds behind an edge (upstream removed it)
 - SSH client profiles (there is no SSH server in the panel)
 - WireGuard for Xray: its WireGuard inbound reports no per-user traffic, so quotas would not work

@@ -66,7 +66,8 @@ func (s *Snapshot) inbound(in db.Inbound, extra []spec.User) spec.Inbound {
 		Forward: in.Forward, RawPatch: in.RawPatch,
 	}
 	if in.Protocol == spec.ProtoTurnable {
-		out.Options = s.ResolveRoutes(out.Options)
+		out = s.tunnelInbound(in)
+		out.RawPatch = in.RawPatch
 	}
 	if a := out.Security.ACME; a != nil && out.Security.Type == spec.SecurityTLS {
 		out.Security.CertPath, out.Security.KeyPath = a.Paths(spec.ACMEDir)
@@ -85,7 +86,13 @@ func (s *Snapshot) inbound(in db.Inbound, extra []spec.User) spec.Inbound {
 	ids := s.usersOf(in)
 	slices.Sort(ids)
 	for _, id := range ids {
-		out.Users = append(out.Users, UserFor(out, s.userByID[id]))
+		u := UserFor(out, s.userByID[id])
+		if in.Protocol == spec.ProtoTurnable {
+			if u.Tunnel = s.grant(in, out, s.userByID[id], s.userSquads[id]); u.Tunnel == nil {
+				continue
+			}
+		}
+		out.Users = append(out.Users, u)
 	}
 	out.Users = append(out.Users, extra...)
 	return out

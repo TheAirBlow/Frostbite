@@ -153,7 +153,10 @@
       </template>
 
       <template v-else-if="tab === 'protocol'">
-        <TurnableRoutes v-if="form.protocol === 'turnable'" v-model="turnableRoutes" :node-id="node?.id" />
+        <template v-if="form.protocol === 'turnable'">
+          <TurnableRoutes v-model="turnableRoutes" :node-id="node?.id" />
+          <TurnablePlatforms v-model="turnablePlatforms" />
+        </template>
         <SchemaForm v-model="optionsModel" :fields="optionFields" prefix="options." :context="{ protocol: form.protocol, core: daemon?.kind ?? '' }" />
         <p v-if="!optionFields.length && form.protocol !== 'turnable'" class="text-base-content/50 text-sm">{{ $t('This protocol has no extra settings.') }}</p>
 
@@ -229,7 +232,7 @@
 </template>
 
 <script setup lang="ts">
-import type { CommandResult, CoreInfo, Daemon, Fragment, Guard, Inbound, Mux, PanelNode, Reality, Schema, SchemaField, TurnableRoute } from '~/types/api'
+import type { CommandResult, CoreInfo, Daemon, Fragment, Guard, Inbound, Mux, PanelNode, Reality, Schema, SchemaField, TurnablePlatform, TurnableRoute } from '~/types/api'
 
 const props = defineProps<{ id: number | null }>()
 const emit = defineEmits<{ title: [m: { title: string, subtitle?: string, width?: string }], done: [] }>()
@@ -387,13 +390,15 @@ watch(() => form.value?.protocol, (p) => {
   if (ownTransport.includes(p ?? '') && f.transport.type !== 'tcp') f.transport = { type: 'tcp' }
 })
 
-// an inbound saved before destinations became a list carries one flat destination, which becomes the first entry
+const defaultPlatforms = (): TurnablePlatform[] => [{ id: 'vkteams', platform: 'vkteams', peers: 10 }]
+
+// an older inbound carries one flat destination and no platforms, both become lists the editors can show
 function migrateTurnable(f: Form) {
-  const o = f.options
-  if (f.protocol !== 'turnable' || (o.t_routes as unknown[] | undefined)?.length || (!o.t_target && !o.t_socket)) return
-  o.t_routes = [{ id: 'main', name: '', target: String(o.t_target ?? ''), socket: String(o.t_socket || 'udp'), transport: String(o.t_transport || 'mpath'), encryption: String(o.t_encryption || 'handshake') }]
-  const { t_target: _a, t_socket: _b, t_transport: _c, t_encryption: _d, ...rest } = o
-  f.options = rest
+  if (f.protocol !== 'turnable') return
+  const { t_target, t_socket, ...o } = f.options
+  if (!(o.t_routes as unknown[] | undefined)?.length && (t_target || t_socket)) o.t_routes = [{ id: 'main', name: '', target: String(t_target ?? ''), socket: String(t_socket || 'udp') }]
+  if (!(o.t_platforms as unknown[] | undefined)?.length) o.t_platforms = defaultPlatforms()
+  f.options = o
 }
 
 // what a freshly picked protocol needs before it can run: keys, a subnet, a first destination
@@ -405,7 +410,7 @@ async function onProtocolChange() {
   try {
     if (f.protocol === 'turnable') {
       const k = await useApi<{ private: string, public: string }>('/tools/keys', { method: 'POST', body: { type: 'turnable' } })
-      f.options = { t_call_id: '', t_private: k.private, t_public: k.public, t_routes: [{ id: 'main', name: '', target: '127.0.0.1:51820', socket: 'udp', transport: 'mpath', encryption: 'handshake' }] }
+      f.options = { t_private: k.private, t_public: k.public, t_platforms: defaultPlatforms(), t_routes: [{ id: 'main', name: '', target: '127.0.0.1:51820', socket: 'udp' }] }
       f.port = 56000
     }
     else if (f.protocol === 'wireguard') {
@@ -424,6 +429,11 @@ const turnableRoutes = computed<TurnableRoute[]>({
   set: v => (form.value!.options = { ...form.value!.options, t_routes: v }),
 })
 
+const turnablePlatforms = computed<TurnablePlatform[]>({
+  get: () => ((form.value?.options.t_platforms as TurnablePlatform[] | undefined) ?? []),
+  set: v => (form.value!.options = { ...form.value!.options, t_platforms: v }),
+})
+
 async function newServerKeys() {
   const f = form.value!
   const type = f.protocol === 'wireguard' ? 'wireguard' : 'turnable'
@@ -431,6 +441,12 @@ async function newServerKeys() {
   f.options = f.protocol === 'wireguard'
     ? { ...f.options, wg_private: k.private, wg_public: k.public }
     : { ...f.options, t_private: k.private, t_public: k.public }
+}
+
+function checkTunnelId(list: { id: string }[], i: number, taken: string) {
+  const id = list[i]!.id
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)) return 'Use lowercase letters, digits, - and _, up to 32 characters'
+  return list.findIndex(x => x.id === id) !== i ? taken : undefined
 }
 
 const checkShortId = (v: string) => (/^([0-9a-f]{2}){0,8}$/i.test(v) ? undefined : 'Use up to 16 hex characters, an even number')
@@ -638,30 +654,37 @@ function rulesOf(f: Form): Record<string, string | undefined> {
   }
   switch (f.protocol) {
     case 'turnable': {
-      e['options.t_call_id'] = checkRequired(o.t_call_id, 'Paste the call id from the VK link')
-      e['options.t_peers'] = o.t_peers ? checkInt(o.t_peers, 0, 64) : undefined
       e['options.t_public'] = checkRequired(o.t_public, 'Generate a key pair')
       e['options.t_private'] = checkRequired(o.t_private, 'Generate a key pair')
+      if (o.t_retries) e['options.t_retries'] = checkInt(o.t_retries, -1, 1000)
+      if (o.t_gateway) e['options.t_gateway'] = String(o.t_gateway).includes('/') ? 'Give an address or address:port' : undefined
+      const platforms = (o.t_platforms ?? []) as TurnablePlatform[]
+      if (platforms.every(p => p.signaling_only)) e['options.t_platforms'] = 'At least one platform must carry data'
+      platforms.forEach((p, i) => {
+        const at = (k: string) => `options.t_platforms.${i}.${k}`
+        e[at('id')] = checkTunnelId(platforms, i, 'Another platform already uses this id')
+        e[at('name')] = checkPlaceholders(p.name, platformNamePlaceholders)
+        if (p.peers) e[at('peers')] = checkInt(p.peers, 1, 255)
+      })
       const routes = (o.t_routes ?? []) as TurnableRoute[]
       if (!routes.length) e['options.t_routes'] = 'Add at least one destination'
       routes.forEach((r, i) => {
         const at = (k: string) => `options.t_routes.${i}.${k}`
-        e[at('id')] = !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(r.id) ? 'Use lowercase letters, digits, - and _, up to 32 characters'
-          : routes.findIndex(x => x.id === r.id) !== i ? 'Another destination already uses this id' : undefined
+        e[at('id')] = checkTunnelId(routes, i, 'Another destination already uses this id')
         e[at('name')] = checkPlaceholders(r.name, routeNamePlaceholders)
+        if (r.combine?.strategy === 'force') e[at('combine.override')] = checkRequired(r.combine.override, 'Write the name to use') ?? checkPlaceholders(r.combine.override, routeNamePlaceholders)
         const kind = r.kind || 'external'
         // a destination that leads to an inbound takes its address from it, the panel fills it in
         if (kind !== 'inbound') e[at('target')] = checkRequired(r.target, 'Where does it lead?') ?? checkHostPort(r.target, { ipOnly: true })
-        if (r.socket === 'tcp' && r.transport === 'none') e[at('transport')] = 'TCP needs a transport other than none'
         if (kind === 'inbound' && !r.inbound_id) e[at('inbound_id')] = 'Pick the inbound this destination leads to'
         if (kind === 'custom') {
           e[at('url')] = checkRequired(r.url, 'Write the link other apps should get')
             ?? (r.url!.includes('://') ? undefined : 'A link starts with a scheme, like vless://')
             ?? checkPlaceholders(r.url, routeUrlPlaceholders)
         }
-        if (kind !== 'external') {
+        if (kind !== 'external' || r.local_port) {
           e[at('local_port')] = checkPort(r.local_port)
-            ?? (routes.findIndex(x => (x.kind || 'external') !== 'external' && x.local_port === r.local_port) !== i ? 'Another destination already uses this port' : undefined)
+            ?? (routes.findIndex(x => x.local_port === r.local_port) !== i ? 'Another destination already uses this port' : undefined)
         }
       })
       break

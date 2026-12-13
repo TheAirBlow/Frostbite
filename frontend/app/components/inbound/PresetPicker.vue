@@ -105,7 +105,7 @@ function back() {
 // The backend speaks in inbound fields, the form in recipe answers.
 const answerFor: Record<string, string> = {
   port: 'params.port',
-  'options.t_call_id': 'params.call',
+  'options.t_platforms.0.platform': 'params.platform',
   'options.t_routes.0.target': 'params.target',
   'options.t_routes.0.socket': 'params.socket',
   'security.reality.dest': 'params.dest',

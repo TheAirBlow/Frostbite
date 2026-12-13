@@ -7,37 +7,70 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // TurnableRoute is the id the single route of an older, flat inbound gets.
 const TurnableRoute = "main"
 
-// Turnable defaults, used when an option is left empty.
+// Call platforms Turnable can hide a tunnel in.
 const (
-	TurnablePlatform   = "vk.com"
-	TurnableProto      = "dtls"
-	TurnableTransport  = "mpath"
-	TurnableEncryption = "handshake"
-	TurnablePeers      = 5
+	TurnableVK      = "vk"
+	TurnableVKTeams = "vkteams"
 )
 
-// TurnableRouteSpec is one destination a Turnable tunnel can lead to. A server offers several and every
-// user may use all of them, the client picks one by its id.
-type TurnableRouteSpec struct {
-	ID         string `json:"id"`
-	Name       string `json:"name,omitempty"` // a template, see RouteNamePlaceholders; empty means {remark}
-	Target     string `json:"target"`         // ip:port, filled in from the inbound for the "inbound" kind
-	Socket     string `json:"socket"`         // tcp or udp
-	Transport  string `json:"transport,omitempty"`
-	Encryption string `json:"encryption,omitempty"`
+// Turnable defaults, used when an option is left empty.
+const (
+	TurnablePeers = 10
+	TurnableCloak = "srtp"
+)
 
-	// What apps other than Turnable itself are given for this destination. Turnable apps always get all of them.
+// TurnableMaxRoutes is the most destinations a client link can carry.
+const TurnableMaxRoutes = 254
+
+// TurnablePlatformSpec is one call platform a client can reach the server through.
+type TurnablePlatformSpec struct {
+	ID            string  `json:"id"`
+	Platform      string  `json:"platform"`                 // vk or vkteams
+	Name          string  `json:"name,omitempty"`           // a template, see PlatformNamePlaceholders; empty shows the id
+	Priority      int     `json:"priority,omitempty"`       // apps that pick on their own prefer the higher one
+	Peers         int     `json:"peers,omitempty"`          // peer connections per session, TurnablePeers when empty
+	SignalingOnly bool    `json:"signaling_only,omitempty"` // only carries other platforms' handshakes, never data
+	Squads        []int64 `json:"squads,omitempty"`         // who may use it, everyone on the inbound when empty
+}
+
+// TurnableRouteSpec is one destination a Turnable tunnel can lead to. A client asks for it by its id.
+type TurnableRouteSpec struct {
+	ID      string           `json:"id"`
+	Name    string           `json:"name,omitempty"`    // a template, see RouteNamePlaceholders
+	Target  string           `json:"target"`            // ip:port, filled in from the inbound for the "inbound" kind
+	Socket  string           `json:"socket"`            // tcp or udp
+	Combine *TurnableCombine `json:"combine,omitempty"` // how a link with several destinations is named
+	Squads  []int64          `json:"squads,omitempty"`  // who may use it, everyone on the inbound when empty
+
+	// What apps other than Turnable itself are given for this destination.
 	Kind      string `json:"kind,omitempty"`       // external (the default), inbound or custom
 	InboundID int64  `json:"inbound_id,omitempty"` // inbound kind: the inbound the tunnel leads to
 	URL       string `json:"url,omitempty"`        // custom kind: a link template, see RouteURLVars
-	LocalPort int    `json:"local_port,omitempty"` // where the Turnable app listens on the device, which the link then points at
+	LocalPort int    `json:"local_port,omitempty"` // where the Turnable app listens on the device
+}
+
+// Ways of naming a link that carries several destinations.
+const (
+	CombineConcat = "concat" // join every destination's name
+	CombineFirst  = "first"  // take the name of the highest priority one
+	CombineForce  = "force"  // use a fixed name
+)
+
+// TurnableCombine names a link with several destinations. The highest priority destination that has one decides.
+type TurnableCombine struct {
+	Strategy  string `json:"strategy,omitempty"` // concat when empty
+	Delimiter string `json:"delimiter,omitempty"`
+	Priority  int    `json:"priority,omitempty"`
+	Override  string `json:"override,omitempty"` // force: a template, see RouteNamePlaceholders
 }
 
 // Kinds of route, by what other apps get.
@@ -47,10 +80,25 @@ const (
 	RouteCustom   = "custom"   // a link written by hand
 )
 
+// TunnelGrant is what one user may use on a Turnable server, with the names their apps show.
+type TunnelGrant struct {
+	Routes    map[string]TunnelName `json:"routes"`    // by route id
+	Platforms map[string]string     `json:"platforms"` // display name by platform entry id
+}
+
+// TunnelName is a destination's name as one user sees it.
+type TunnelName struct {
+	Name      string `json:"name"`
+	Strategy  string `json:"strategy,omitempty"` // empty leaves the combined name to other destinations
+	Delimiter string `json:"delimiter,omitempty"`
+	Priority  int    `json:"priority,omitempty"`
+	Override  string `json:"override,omitempty"`
+}
+
 // IsLocal reports whether apps other than Turnable are given a link for the route.
 func (r TurnableRouteSpec) IsLocal() bool { return r.Kind == RouteInbound || r.Kind == RouteCustom }
 
-var routeID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var turnableID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // Split breaks the destination into an address and a port.
 func (r TurnableRouteSpec) Split() (string, int, error) {
@@ -68,61 +116,80 @@ func (r TurnableRouteSpec) Split() (string, int, error) {
 	return host, n, nil
 }
 
-// withDefaults fills what a route leaves empty.
-func (r TurnableRouteSpec) withDefaults() TurnableRouteSpec {
-	if r.Transport == "" {
-		r.Transport = TurnableTransport
+// TurnableRoutes lists the destinations of an inbound. Inbounds saved before routes existed carry a single flat
+// destination, which comes out as the route "main".
+func (o Options) TurnableRoutes() []TurnableRouteSpec {
+	if len(o.TRoutes) > 0 {
+		return slices.Clone(o.TRoutes)
 	}
-	if r.Encryption == "" {
-		r.Encryption = TurnableEncryption
+	if o.TTarget == "" && o.TSocket == "" {
+		return nil
 	}
-	return r
+	return []TurnableRouteSpec{{ID: TurnableRoute, Target: o.TTarget, Socket: o.TSocket}}
 }
 
-// TurnableRoutes lists the destinations of an inbound, with defaults applied. Inbounds saved before routes
-// existed carry a single flat destination, which comes out as the route "main".
-func (o Options) TurnableRoutes() []TurnableRouteSpec {
-	if len(o.TRoutes) == 0 {
-		if o.TTarget == "" && o.TSocket == "" {
-			return nil
-		}
-		legacy := TurnableRouteSpec{ID: TurnableRoute, Target: o.TTarget, Socket: o.TSocket, Transport: o.TTransport, Encryption: o.TEncryption}
-		return []TurnableRouteSpec{legacy.withDefaults()}
+// TurnablePlatforms lists the platforms of an inbound with defaults applied.
+func (o Options) TurnablePlatforms() []TurnablePlatformSpec {
+	out := slices.Clone(o.TPlatforms)
+	if len(out) == 0 {
+		out = []TurnablePlatformSpec{{ID: TurnableVKTeams, Platform: TurnableVKTeams}}
 	}
-	out := make([]TurnableRouteSpec, len(o.TRoutes))
-	for i, r := range o.TRoutes {
-		out[i] = r.withDefaults()
+	for i := range out {
+		if out[i].Peers == 0 {
+			out[i].Peers = TurnablePeers
+		}
 	}
 	return out
 }
 
 // MigrateTurnable moves an older flat destination into the route list, so what gets stored has one shape.
 func (o Options) MigrateTurnable() Options {
-	if len(o.TRoutes) == 0 && (o.TTarget != "" || o.TSocket != "") {
-		o.TRoutes = []TurnableRouteSpec{{ID: TurnableRoute, Target: o.TTarget, Socket: o.TSocket, Transport: o.TTransport, Encryption: o.TEncryption}}
+	o.TRoutes = o.TurnableRoutes()
+	o.TTarget, o.TSocket = "", ""
+	return o
+}
+
+// TurnableDefaults fills the options that have a default.
+func (o Options) TurnableDefaults() Options {
+	o = o.MigrateTurnable()
+	o.TPlatforms = o.TurnablePlatforms()
+	if o.TCloak == "" {
+		o.TCloak = TurnableCloak
 	}
-	o.TTarget, o.TSocket, o.TTransport, o.TEncryption = "", "", "", ""
 	return o
 }
 
 // validateTurnable checks the Turnable fields of an inbound.
 func (o Options) validateTurnable() error {
-	if p := o.TPlatform; p != "" && p != TurnablePlatform {
-		return Invalid("options.t_platform", "unknown platform %q", p)
-	}
-	if o.TCallID == "" {
-		return Invalid("options.t_call_id", "a call id is required")
-	}
-	switch o.TProto {
-	case "", "dtls", "srtp", "none":
-	default:
-		return Invalid("options.t_proto", "unknown wrapper %q", o.TProto)
-	}
-	if o.TPeers < 0 {
-		return Invalid("options.t_peers", "peer connections cannot be negative")
+	if err := o.validateTurnablePlatforms(); err != nil {
+		return err
 	}
 	if err := o.validateTurnableRoutes(); err != nil {
 		return err
+	}
+	switch o.TCloak {
+	case "", "none", "mask", "srtp":
+	default:
+		return Invalid("options.t_cloak", "unknown cloak %q", o.TCloak)
+	}
+	if g := o.TGateway; g != "" {
+		host, port, err := net.SplitHostPort(g)
+		if err != nil {
+			host = g
+		} else if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return Invalid("options.t_gateway", "the port %q is not valid", port)
+		}
+		if strings.ContainsAny(host, "/ ") || (strings.Contains(host, ":") && net.ParseIP(host) == nil) {
+			return Invalid("options.t_gateway", "give an address or address:port")
+		}
+	}
+	if o.TGrace != "" {
+		if d, err := time.ParseDuration(o.TGrace); err != nil || d <= 0 {
+			return Invalid("options.t_grace", "use a duration like 30s or 2m")
+		}
+	}
+	if o.TRetries < -1 {
+		return Invalid("options.t_retries", "use -1 to retry forever, or a count of 0 or more")
 	}
 	pub, err := base64.StdEncoding.DecodeString(o.TPublic)
 	if err != nil {
@@ -141,17 +208,50 @@ func (o Options) validateTurnable() error {
 	return nil
 }
 
+// validateTurnablePlatforms checks every platform, naming the field of the first one that is wrong.
+func (o Options) validateTurnablePlatforms() error {
+	seen := map[string]bool{}
+	data := false
+	for i, p := range o.TurnablePlatforms() {
+		at := func(f string) string { return "options.t_platforms." + strconv.Itoa(i) + "." + f }
+		if !turnableID.MatchString(p.ID) {
+			return Invalid(at("id"), "use lowercase letters, digits, - and _ for the id, up to 32 characters")
+		}
+		if seen[p.ID] {
+			return Invalid(at("id"), "another platform already uses the id %q", p.ID)
+		}
+		seen[p.ID] = true
+		if p.Platform != TurnableVK && p.Platform != TurnableVKTeams {
+			return Invalid(at("platform"), "unknown platform %q", p.Platform)
+		}
+		if err := CheckPlaceholders(p.Name, PlatformNamePlaceholders); err != nil {
+			return Invalid(at("name"), "%s", err)
+		}
+		if p.Peers < 0 || p.Peers > 255 {
+			return Invalid(at("peers"), "use from 1 to 255 peer connections")
+		}
+		data = data || !p.SignalingOnly
+	}
+	if !data {
+		return Invalid("options.t_platforms", "at least one platform must carry data")
+	}
+	return nil
+}
+
 // validateTurnableRoutes checks every destination, naming the field of the first one that is wrong.
 func (o Options) validateTurnableRoutes() error {
 	routes := o.TurnableRoutes()
 	if len(routes) == 0 {
 		return Invalid("options.t_routes", "add at least one destination")
 	}
+	if len(routes) > TurnableMaxRoutes {
+		return Invalid("options.t_routes", "a server takes up to %d destinations", TurnableMaxRoutes)
+	}
 	seen := map[string]bool{}
 	ports := map[int]bool{}
 	for i, r := range routes {
 		at := func(f string) string { return "options.t_routes." + strconv.Itoa(i) + "." + f }
-		if !routeID.MatchString(r.ID) {
+		if !turnableID.MatchString(r.ID) {
 			return Invalid(at("id"), "use lowercase letters, digits, - and _ for the id, up to 32 characters")
 		}
 		if seen[r.ID] {
@@ -164,51 +264,37 @@ func (o Options) validateTurnableRoutes() error {
 		if _, _, err := r.Split(); err != nil {
 			return Invalid(at("target"), "%s", err)
 		}
-		switch r.Socket {
-		case "tcp", "udp":
-		default:
+		if r.Socket != "tcp" && r.Socket != "udp" {
 			return Invalid(at("socket"), "pick tcp or udp for the destination socket")
 		}
-		switch r.Transport {
-		case "mpath", "kcp", "sctp", "none":
-		default:
-			return Invalid(at("transport"), "unknown route transport %q", r.Transport)
-		}
-		if r.Socket == "tcp" && r.Transport == "none" {
-			return Invalid(at("transport"), "tcp needs a route transport other than none")
+		if c := r.Combine; c != nil {
+			switch c.Strategy {
+			case "", CombineConcat, CombineFirst:
+			case CombineForce:
+				if strings.TrimSpace(c.Override) == "" {
+					return Invalid(at("combine.override"), "write the name to use")
+				}
+			default:
+				return Invalid(at("combine.strategy"), "unknown strategy %q", c.Strategy)
+			}
+			if err := CheckPlaceholders(c.Override, RouteNamePlaceholders); err != nil {
+				return Invalid(at("combine.override"), "%s", err)
+			}
 		}
 		if err := r.validateKind(at); err != nil {
 			return err
 		}
-		if r.IsLocal() {
+		if r.LocalPort < 0 || r.LocalPort > 65535 {
+			return Invalid(at("local_port"), "use a port from 1 to 65535")
+		}
+		if r.LocalPort != 0 {
 			if ports[r.LocalPort] {
 				return Invalid(at("local_port"), "another destination already uses the port %d", r.LocalPort)
 			}
 			ports[r.LocalPort] = true
 		}
-		switch r.Encryption {
-		case "handshake", "full":
-		default:
-			return Invalid(at("encryption"), "unknown encryption mode %q", r.Encryption)
-		}
 	}
 	return nil
-}
-
-// TurnableDefaults fills the options that have a default.
-func (o Options) TurnableDefaults() Options {
-	if o.TPlatform == "" {
-		o.TPlatform = TurnablePlatform
-	}
-	if o.TProto == "" {
-		o.TProto = TurnableProto
-	}
-	if o.TPeers == 0 {
-		o.TPeers = TurnablePeers
-	}
-	o.TRoutes = o.TurnableRoutes()
-	o.TTarget, o.TSocket, o.TTransport, o.TEncryption = "", "", "", ""
-	return o
 }
 
 // validateKind checks what a route offers to apps other than Turnable.
@@ -233,7 +319,7 @@ func (r TurnableRouteSpec) validateKind(at func(string) string) error {
 	default:
 		return Invalid(at("kind"), "unknown kind %q", r.Kind)
 	}
-	if r.LocalPort < 1 || r.LocalPort > 65535 {
+	if r.LocalPort == 0 {
 		return Invalid(at("local_port"), "pick the port the Turnable app listens on, from 1 to 65535")
 	}
 	return nil

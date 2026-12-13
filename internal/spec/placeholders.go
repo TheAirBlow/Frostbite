@@ -20,6 +20,9 @@ var RemarkPlaceholders = []string{
 // takes the value from the inbound the destination leads to. "inbound_remark" is a deprecated alias of {@remark}.
 var RouteNamePlaceholders = append(slices.Clone(RemarkPlaceholders), "remark", "inbound_remark", "route")
 
+// PlatformNamePlaceholders can be used in the name of a Turnable platform.
+var PlatformNamePlaceholders = append(slices.Clone(RemarkPlaceholders), "remark")
+
 // RouteURLVars can be used in the custom link of a Turnable destination.
 var RouteURLVars = append(slices.Clone(RouteNamePlaceholders), "uuid", "password", "name")
 

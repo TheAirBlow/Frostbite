@@ -42,7 +42,7 @@ The panel serves `/metrics` on its own port (`FROSTBITE_METRICS_ADDR`, `127.0.0.
 The dashboard is generated: edit `docker/grafana/build_dashboard.py` and run it to rewrite `docker/grafana/dashboards/frostbite.json`.
 
 ## What it does
-- **Cores:** Xray and sing-box daemons, an **mtproto** daemon (Telegram proxy with a secret per user, fake TLS disguise), a **turnable** daemon that hides tunnels in a public VK call, a **naive** daemon (NaiveProxy inside Caddy that sends everyone who is not a proxy user on to your real site, with the visitor's address passed on by PROXY protocol or a header), a **trojan** daemon (a native trojan server that, like upstream trojan, sends everyone who is not a user on to your real site, with PROXY protocol, HTTPS, server name, header and per-name, per-ALPN or per-path site controls), plus an **edge** daemon that shares one public port between them by TLS server name and sends everything else to a decoy. The naive, trojan and mtproto daemons send their traffic out through an embedded sing-box, so routing rules (geosite, geoip and sniffed protocols included), DNS servers (DoH, DoT and DoQ too) and proxy, chain and WARP outbounds work there the same way they do on the sing-box daemon.
+- **Cores:** Xray and sing-box daemons, an **mtproto** daemon (Telegram proxy with a secret per user, fake TLS disguise), a **turnable** daemon that hides tunnels in VK or VK Teams calls (several platforms and destinations per inbound, each open to the squads you pick), a **naive** daemon (NaiveProxy inside Caddy that sends everyone who is not a proxy user on to your real site, with the visitor's address passed on by PROXY protocol or a header), a **trojan** daemon (a native trojan server that, like upstream trojan, sends everyone who is not a user on to your real site, with PROXY protocol, HTTPS, server name, header and per-name, per-ALPN or per-path site controls), plus an **edge** daemon that shares one public port between them by TLS server name and sends everything else to a decoy. The naive, trojan and mtproto daemons send their traffic out through an embedded sing-box, so routing rules (geosite, geoip and sniffed protocols included), DNS servers (DoH, DoT and DoQ too) and proxy, chain and WARP outbounds work there the same way they do on the sing-box daemon.
 - **Protocols:** VLESS (Reality, XHTTP, WS, gRPC, HTTPUpgrade), VMess, Trojan, Shadowsocks 2022, Hysteria2, TUIC, AnyTLS, Naive, SOCKS/HTTP and WireGuard.
 - **Behind your own web server:** the *VLESS + XHTTP behind Caddy* recipe listens on loopback without TLS, and its host tells clients to use TLS on your domain, so the node needs no certificate. Any plaintext inbound can do this through the host's *Client security* setting.
 - **Bridges:** relays and chains, with a map of how your servers connect.
@@ -54,9 +54,9 @@ The dashboard is generated: edit `docker/grafana/build_dashboard.py` and run it 
 - **Backups:** download, restore and scheduled, in one json file.
 
 ## Remark placeholders
-Host remarks, Turnable destination names and custom destination links are templates. Each `{name}` is replaced when a subscription is built. An unknown placeholder is left as written, and the panel refuses to save one it doesn't know.
+Host remarks, Turnable platform and destination names and custom destination links are templates. Each `{name}` is replaced when a subscription is built. An unknown placeholder is left as written, and the panel refuses to save one it doesn't know.
 
-| Placeholder | Value | Remarks | Destination names | Destination links |
+| Placeholder | Value | Remarks | Tunnel names | Destination links |
 |---|---|:-:|:-:|:-:|
 | `{node}` | Node name | ✓ | ✓ | ✓ |
 | `{country}` | Two letter country code of the node, like `SE` | ✓ | ✓ | ✓ |
@@ -70,13 +70,13 @@ Host remarks, Turnable destination names and custom destination links are templa
 | `{user}` | Username | ✓ | ✓ | ✓ |
 | `{host}`, `{port}` | Address and port the app connects to. In destination links, the Turnable app's local port on `127.0.0.1` | ✓ | ✓ | ✓ |
 | `{remark}` | Remark of the Turnable inbound's host, with its placeholders filled in |  | ✓ | ✓ |
-| `{route}` | Destination id |  | ✓ | ✓ |
+| `{route}` | Destination id. Not available in platform names |  | ✓ | ✓ |
 | `{uuid}`, `{password}` | The user's credentials on the Turnable inbound |  |  | ✓ |
 | `{name}` | Destination name, with its placeholders filled in |  |  | ✓ |
 
-Every placeholder except `{flag}` and `{country_name}` accepts `:upper` or `:lower`, like `{protocol:upper}`. An empty remark means `{node} {protocol}`, and an empty destination name means `{remark}`. In links, every value except `{host}` and `{port}` is URL-escaped.
+Every placeholder except `{flag}` and `{country_name}` accepts `:upper` or `:lower`, like `{protocol:upper}`. An empty remark means `{node} {protocol}`, or `{node} {inbound}` on a Turnable inbound. An empty destination name means `{remark}`, or `{remark} {route}` when the user gets more than one destination. Turnable writes the final names into the client config, so platform names and combined names are filled in per user too. In links, every value except `{host}` and `{port}` is URL-escaped.
 
-In destination names and links, plain placeholders describe the Turnable inbound. Prefix any of them with `@` to take the value from the inbound the destination leads to instead: `{@inbound}` is its tag, `{@remark}` its remark, and `{@node}`, `{@country}`, `{@flag}`, `{@protocol}`, `{@host}` and `{@port}` describe that inbound and its node. An `@` name without a value on the target inbound falls back to the plain one, so `{@remark}` is the tunnel host's remark for destinations that lead nowhere. `{inbound_remark}` still works as a deprecated alias of `{@remark}`.
+In destination names and links, plain placeholders describe the Turnable inbound. Prefix any of them with `@` to take the value from the inbound the destination leads to instead: `{@inbound}` is its tag, `{@remark}` its remark, and `{@node}`, `{@country}`, `{@flag}`, `{@protocol}`, `{@host}` and `{@port}` describe that inbound and its node. An `@` name without a value on the target inbound falls back to the plain one, so `{@remark}` is the tunnel host's remark for destinations that lead nowhere. A Turnable server advertises one gateway, so only the first enabled host of a Turnable inbound is used. `{inbound_remark}` still works as a deprecated alias of `{@remark}`.
 
 ## Layout
 ```

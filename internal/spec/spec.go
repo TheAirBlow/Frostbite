@@ -92,6 +92,8 @@ type User struct {
 	UUID     string `json:"uuid,omitempty"`
 	Password string `json:"password,omitempty"`
 	Flow     string `json:"flow,omitempty"`
+
+	Tunnel *TunnelGrant `json:"tunnel,omitempty"` // Turnable inbounds only
 }
 
 // Inbound is one listening endpoint.
@@ -324,86 +326,88 @@ type Reality struct {
 
 // Options are protocol specific knobs, each one only used by the protocols that know it.
 type Options struct {
-	Flow        string              `json:"flow,omitempty" ui:"label=Flow,options=|xtls-rprx-vision,show=protocol:vless"`
-	Decryption  string              `json:"decryption,omitempty" ui:"label=VLESS decryption (server),hint=Post-quantum VLESS encryption. Empty means none.,show=protocol:vless;core:xray,advanced"`
-	Encryption  string              `json:"encryption,omitempty" ui:"label=VLESS encryption (client),hint=The matching half clients get,show=protocol:vless;core:xray,advanced"`
-	Fallbacks   json.RawMessage     `json:"fallbacks,omitempty" ui:"label=Fallbacks,hint=Xray fallbacks array. TCP with TLS or REALITY only.,show=protocol:vless|trojan;core:xray,advanced"`
-	Method      string              `json:"method,omitempty" ui:"label=Cipher,options=2022-blake3-aes-128-gcm|2022-blake3-aes-256-gcm|chacha20-ietf-poly1305|aes-128-gcm|aes-256-gcm,show=protocol:shadowsocks"`
-	ServerKey   string              `json:"server_key,omitempty" ui:"label=Server key,show=protocol:shadowsocks"`
-	UpMbps      int                 `json:"up_mbps,omitempty" ui:"label=Server upload (Mbps),hint=How fast the server sends at most. Clients get it as their download speed. Empty leaves it to the client.,show=protocol:hysteria2,advanced"`
-	DownMbps    int                 `json:"down_mbps,omitempty" ui:"label=Server download (Mbps),hint=How fast the server receives at most. Clients get it as their upload speed.,show=protocol:hysteria2,advanced"`
-	Obfs        string              `json:"obfs,omitempty" ui:"label=Obfuscation,options=|salamander|gecko,show=protocol:hysteria2,advanced"`
-	ObfsPass    string              `json:"obfs_pass,omitempty" ui:"label=Obfuscation password,show=protocol:hysteria2,advanced"`
-	Masquerade  string              `json:"masquerade,omitempty" ui:"label=Masquerade URL,show=protocol:hysteria2,advanced"`
-	Ports       string              `json:"ports,omitempty" ui:"label=Port hopping range,hint=Clients hop between ports in this range like 20000-30000. Forward the range to the inbound port on the node yourself. The panel does not.,show=protocol:hysteria2,advanced"`
-	HopInterval string              `json:"hop_interval,omitempty" ui:"label=Port hop interval (client),hint=Such as 30s,show=protocol:hysteria2,advanced"`
-	IgnoreBW    bool                `json:"ignore_client_bandwidth,omitempty" ui:"label=Ignore client bandwidth,hint=Clients are told to use BBR instead of their own speed settings.,show=protocol:hysteria2;core:singbox,advanced"`
-	UDPRelay    string              `json:"udp_relay_mode,omitempty" ui:"label=UDP relay mode (client),options=|native|quic,show=protocol:tuic,advanced"`
-	IdleCheck   string              `json:"idle_session_check_interval,omitempty" ui:"label=Idle session check interval (client),hint=Such as 30s,show=protocol:anytls,advanced"`
-	IdleTimeout string              `json:"idle_session_timeout,omitempty" ui:"label=Idle session timeout (client),hint=Such as 30s,show=protocol:anytls,advanced"`
-	MinIdle     int                 `json:"min_idle_session,omitempty" ui:"label=Idle sessions kept open (client),show=protocol:anytls,advanced"`
-	NaiveConc   int                 `json:"naive_concurrency,omitempty" ui:"label=Parallel tunnels (client),hint=NaiveProxy insecure-concurrency. Easier to fingerprint.,show=protocol:naive,advanced"`
-	NaiveExtra  map[string]string   `json:"naive_extra_headers,omitempty" ui:"label=Extra request headers (client),show=protocol:naive,advanced"`
-	NaiveQUIC   bool                `json:"naive_quic,omitempty" ui:"label=Clients use QUIC (HTTP/3),hint=Needs the port open for UDP too.,show=protocol:naive;core:singbox,advanced"`
-	UoT         bool                `json:"udp_over_tcp,omitempty" ui:"label=UDP over TCP (client),show=protocol:shadowsocks,advanced"`
-	CongestCtl  string              `json:"congestion,omitempty" ui:"label=Congestion control,options=bbr|cubic|new_reno,show=protocol:tuic,advanced"`
-	ZeroRTT     bool                `json:"zero_rtt,omitempty" ui:"label=0-RTT,show=protocol:tuic,advanced"`
-	Heartbeat   string              `json:"heartbeat,omitempty" ui:"label=Heartbeat,show=protocol:tuic,advanced"`
-	Handshake   string              `json:"handshake,omitempty" ui:"label=Handshake server,hint=host:port,show=protocol:shadowtls"`
-	STLSDetour  string              `json:"detour,omitempty" ui:"label=Detour inbound tag,show=protocol:shadowtls,advanced"`
-	PaddingSch  string              `json:"padding,omitempty" ui:"label=Padding scheme,show=protocol:anytls,advanced"`
-	WGSubnet    string              `json:"wg_subnet,omitempty" ui:"label=Tunnel subnet,hint=Each user gets one address from it. Example 10.8.0.0/16,show=protocol:wireguard"`
-	WGPrivate   string              `json:"wg_private,omitempty" ui:"label=Server private key,show=protocol:wireguard,advanced"`
-	WGPublic    string              `json:"wg_public,omitempty" ui:"label=Server public key,show=protocol:wireguard,advanced"`
-	WGMTU       int                 `json:"wg_mtu,omitempty" ui:"label=MTU,show=protocol:wireguard,advanced"`
-	WGDNS       string              `json:"wg_dns,omitempty" ui:"label=DNS for clients,show=protocol:wireguard,advanced"`
-	MTMode      string              `json:"mt_mode,omitempty" ui:"label=Disguise,options=faketls|padded,show=protocol:mtproto"`
-	MTDomain    string              `json:"mt_domain,omitempty" ui:"label=Cover site,hint=A real site Telegram traffic pretends to be. Unrecognised visitors are sent there.,show=protocol:mtproto"`
-	TPlatform   string              `json:"t_platform,omitempty" ui:"label=Platform,options=vk.com,show=protocol:turnable"`
-	TCallID     string              `json:"t_call_id,omitempty" ui:"label=Call ID,hint=The code at the end of a vk.com/call/join/ link,show=protocol:turnable"`
-	TProto      string              `json:"t_proto,omitempty" ui:"label=Tunnel protocol,options=dtls|srtp|none,show=protocol:turnable,advanced"`
-	TRoutes     []TurnableRouteSpec `json:"t_routes,omitempty"` // where the tunnel leads, one entry per destination
-	TTarget     string              `json:"t_target,omitempty"` // older single destination, read as the route "main"
-	TSocket     string              `json:"t_socket,omitempty"`
-	TTransport  string              `json:"t_transport,omitempty"`
-	TEncryption string              `json:"t_encryption,omitempty"`
-	TPeers      int                 `json:"t_peers,omitempty" ui:"label=Peer connections per session,hint=How many TURN connections a client opens at once. One session carries every destination. 5 when empty.,show=protocol:turnable,advanced"`
-	TPrivate    string              `json:"t_private,omitempty" ui:"label=Server private key,show=protocol:turnable,advanced"`
-	TPublic     string              `json:"t_public,omitempty" ui:"label=Server public key,show=protocol:turnable,advanced"`
-	TBill       bool                `json:"t_bill,omitempty" ui:"label=Count traffic toward limits,hint=Off by default, because a destination that is one of the panel's inbounds counts the same traffic again.,show=protocol:turnable"`
-	NaiveDest   string              `json:"naive_dest,omitempty" ui:"label=Site address,hint=Where visitors and failed logins are sent, as host:port. Usually your web server.,show=core:naive"`
-	NaiveTLS    bool                `json:"naive_dest_tls,omitempty" ui:"label=Site uses HTTPS,show=core:naive"`
-	NaiveSNI    string              `json:"naive_dest_sni,omitempty" ui:"label=Site server name,hint=Sent to the site over HTTPS. Empty uses the name the visitor asked for.,show=core:naive,advanced"`
-	NaiveSkip   bool                `json:"naive_dest_insecure,omitempty" ui:"label=Skip site certificate check,show=core:naive,advanced"`
-	NaiveProxy  string              `json:"naive_dest_proxy,omitempty" ui:"label=PROXY protocol to the site,hint=Tells the site the visitor's real address,options=|v1|v2,show=core:naive"`
-	NaiveHeader string              `json:"naive_ip_header,omitempty" ui:"label=Client IP header,hint=Header that carries the visitor's address to the site. Empty means X-Forwarded-For and none means no header.,show=core:naive"`
-	TJDest      string              `json:"trojan_dest,omitempty" ui:"label=Site address,hint=Where visitors and failed logins are sent once TLS is off, as host:port. Usually your web server.,show=core:trojan"`
-	TJTLS       bool                `json:"trojan_dest_tls,omitempty" ui:"label=Site uses HTTPS,show=core:trojan"`
-	TJSNI       string              `json:"trojan_dest_sni,omitempty" ui:"label=Site server name,hint=Sent to the site over HTTPS. Empty uses the name the visitor asked for.,show=core:trojan,advanced"`
-	TJSkip      bool                `json:"trojan_dest_insecure,omitempty" ui:"label=Skip site certificate check,show=core:trojan,advanced"`
-	TJProxy     string              `json:"trojan_dest_proxy,omitempty" ui:"label=PROXY protocol to the site,hint=Tells the site the visitor's real address,options=|v1|v2,show=core:trojan"`
-	TJIPHeader  string              `json:"trojan_ip_header,omitempty" ui:"label=Client IP header,hint=Reads visitors' HTTP requests and puts their address in this header, such as X-Forwarded-For. Empty passes the stream on untouched.,show=core:trojan"`
-	TJHeaders   map[string]string   `json:"trojan_dest_headers,omitempty" ui:"label=Extra site headers,hint=Set on every request to the site. Like the client IP header this makes the daemon read HTTP.,show=core:trojan,advanced"`
-	TJBySNI     map[string]string   `json:"trojan_sni_dest,omitempty" ui:"label=Site by server name,hint=A server name or *.example.com to host:port. Checked before ALPN and path.,show=core:trojan,advanced"`
-	TJByALPN    map[string]string   `json:"trojan_alpn_dest,omitempty" ui:"label=Site by ALPN,hint=An ALPN such as h2 to host:port.,show=core:trojan,advanced"`
-	TJByPath    map[string]string   `json:"trojan_path_dest,omitempty" ui:"label=Site by path,hint=A path prefix such as /blog to host:port. HTTP/1 only.,show=core:trojan,advanced"`
-	TJPlain     string              `json:"trojan_plain,omitempty" ui:"label=Plain HTTP visitors,hint=What someone speaking plain HTTP to this port gets. Empty closes the connection.,options=|site|redirect|nginx,show=core:trojan,advanced"`
-	TJMinTLS    string              `json:"trojan_tls_min,omitempty" ui:"label=Lowest TLS version,options=|1.2|1.3,show=core:trojan,advanced"`
-	TJCiphers   []string            `json:"trojan_ciphers,omitempty" ui:"label=TLS 1.2 cipher suites,hint=Go names such as TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256. TLS 1.3 suites are fixed.,show=core:trojan,advanced"`
-	TJCurves    []string            `json:"trojan_curves,omitempty" ui:"label=Key exchange groups,hint=X25519MLKEM768 X25519 P-256 P-384 or P-521 in order of preference,show=core:trojan,advanced"`
-	TJNoTicket  bool                `json:"trojan_no_tickets,omitempty" ui:"label=Turn off session tickets,show=core:trojan,advanced"`
-	TJUDPIdle   int                 `json:"trojan_udp_timeout,omitempty" ui:"label=UDP idle timeout (s),hint=60 when empty,show=core:trojan,advanced"`
-	TJFastOpen  bool                `json:"trojan_fast_open,omitempty" ui:"label=TCP Fast Open,show=core:trojan,advanced"`
-	TJReuse     bool                `json:"trojan_reuse_port,omitempty" ui:"label=Reuse port,show=core:trojan,advanced"`
-	TJNagle     bool                `json:"trojan_nagle,omitempty" ui:"label=Keep Nagle's algorithm,show=core:trojan,advanced"`
-	TJNoAlive   bool                `json:"trojan_no_keepalive,omitempty" ui:"label=Turn off TCP keep-alive,show=core:trojan,advanced"`
-	WGAddress   string              `json:"wg_address,omitempty"` // a user's own tunnel address, filled in for client profiles
-	Auth        bool                `json:"auth,omitempty" ui:"label=Require auth,show=protocol:socks|http|mixed"`
-	UDP         bool                `json:"udp,omitempty"` // unused, socks inbounds always carry UDP
-	Mux         *Mux                `json:"mux,omitempty"`
-	Fragment    *Frag               `json:"fragment,omitempty"`
-	AcceptProxy bool                `json:"accept_proxy,omitempty"` // expect a PROXY protocol header, set when an edge sits in front
-	Guard       *Guard              `json:"guard,omitempty"`
+	Flow        string                 `json:"flow,omitempty" ui:"label=Flow,options=|xtls-rprx-vision,show=protocol:vless"`
+	Decryption  string                 `json:"decryption,omitempty" ui:"label=VLESS decryption (server),hint=Post-quantum VLESS encryption. Empty means none.,show=protocol:vless;core:xray,advanced"`
+	Encryption  string                 `json:"encryption,omitempty" ui:"label=VLESS encryption (client),hint=The matching half clients get,show=protocol:vless;core:xray,advanced"`
+	Fallbacks   json.RawMessage        `json:"fallbacks,omitempty" ui:"label=Fallbacks,hint=Xray fallbacks array. TCP with TLS or REALITY only.,show=protocol:vless|trojan;core:xray,advanced"`
+	Method      string                 `json:"method,omitempty" ui:"label=Cipher,options=2022-blake3-aes-128-gcm|2022-blake3-aes-256-gcm|chacha20-ietf-poly1305|aes-128-gcm|aes-256-gcm,show=protocol:shadowsocks"`
+	ServerKey   string                 `json:"server_key,omitempty" ui:"label=Server key,show=protocol:shadowsocks"`
+	UpMbps      int                    `json:"up_mbps,omitempty" ui:"label=Server upload (Mbps),hint=How fast the server sends at most. Clients get it as their download speed. Empty leaves it to the client.,show=protocol:hysteria2,advanced"`
+	DownMbps    int                    `json:"down_mbps,omitempty" ui:"label=Server download (Mbps),hint=How fast the server receives at most. Clients get it as their upload speed.,show=protocol:hysteria2,advanced"`
+	Obfs        string                 `json:"obfs,omitempty" ui:"label=Obfuscation,options=|salamander|gecko,show=protocol:hysteria2,advanced"`
+	ObfsPass    string                 `json:"obfs_pass,omitempty" ui:"label=Obfuscation password,show=protocol:hysteria2,advanced"`
+	Masquerade  string                 `json:"masquerade,omitempty" ui:"label=Masquerade URL,show=protocol:hysteria2,advanced"`
+	Ports       string                 `json:"ports,omitempty" ui:"label=Port hopping range,hint=Clients hop between ports in this range like 20000-30000. Forward the range to the inbound port on the node yourself. The panel does not.,show=protocol:hysteria2,advanced"`
+	HopInterval string                 `json:"hop_interval,omitempty" ui:"label=Port hop interval (client),hint=Such as 30s,show=protocol:hysteria2,advanced"`
+	IgnoreBW    bool                   `json:"ignore_client_bandwidth,omitempty" ui:"label=Ignore client bandwidth,hint=Clients are told to use BBR instead of their own speed settings.,show=protocol:hysteria2;core:singbox,advanced"`
+	UDPRelay    string                 `json:"udp_relay_mode,omitempty" ui:"label=UDP relay mode (client),options=|native|quic,show=protocol:tuic,advanced"`
+	IdleCheck   string                 `json:"idle_session_check_interval,omitempty" ui:"label=Idle session check interval (client),hint=Such as 30s,show=protocol:anytls,advanced"`
+	IdleTimeout string                 `json:"idle_session_timeout,omitempty" ui:"label=Idle session timeout (client),hint=Such as 30s,show=protocol:anytls,advanced"`
+	MinIdle     int                    `json:"min_idle_session,omitempty" ui:"label=Idle sessions kept open (client),show=protocol:anytls,advanced"`
+	NaiveConc   int                    `json:"naive_concurrency,omitempty" ui:"label=Parallel tunnels (client),hint=NaiveProxy insecure-concurrency. Easier to fingerprint.,show=protocol:naive,advanced"`
+	NaiveExtra  map[string]string      `json:"naive_extra_headers,omitempty" ui:"label=Extra request headers (client),show=protocol:naive,advanced"`
+	NaiveQUIC   bool                   `json:"naive_quic,omitempty" ui:"label=Clients use QUIC (HTTP/3),hint=Needs the port open for UDP too.,show=protocol:naive;core:singbox,advanced"`
+	UoT         bool                   `json:"udp_over_tcp,omitempty" ui:"label=UDP over TCP (client),show=protocol:shadowsocks,advanced"`
+	CongestCtl  string                 `json:"congestion,omitempty" ui:"label=Congestion control,options=bbr|cubic|new_reno,show=protocol:tuic,advanced"`
+	ZeroRTT     bool                   `json:"zero_rtt,omitempty" ui:"label=0-RTT,show=protocol:tuic,advanced"`
+	Heartbeat   string                 `json:"heartbeat,omitempty" ui:"label=Heartbeat,show=protocol:tuic,advanced"`
+	Handshake   string                 `json:"handshake,omitempty" ui:"label=Handshake server,hint=host:port,show=protocol:shadowtls"`
+	STLSDetour  string                 `json:"detour,omitempty" ui:"label=Detour inbound tag,show=protocol:shadowtls,advanced"`
+	PaddingSch  string                 `json:"padding,omitempty" ui:"label=Padding scheme,show=protocol:anytls,advanced"`
+	WGSubnet    string                 `json:"wg_subnet,omitempty" ui:"label=Tunnel subnet,hint=Each user gets one address from it. Example 10.8.0.0/16,show=protocol:wireguard"`
+	WGPrivate   string                 `json:"wg_private,omitempty" ui:"label=Server private key,show=protocol:wireguard,advanced"`
+	WGPublic    string                 `json:"wg_public,omitempty" ui:"label=Server public key,show=protocol:wireguard,advanced"`
+	WGMTU       int                    `json:"wg_mtu,omitempty" ui:"label=MTU,show=protocol:wireguard,advanced"`
+	WGDNS       string                 `json:"wg_dns,omitempty" ui:"label=DNS for clients,show=protocol:wireguard,advanced"`
+	MTMode      string                 `json:"mt_mode,omitempty" ui:"label=Disguise,options=faketls|padded,show=protocol:mtproto"`
+	MTDomain    string                 `json:"mt_domain,omitempty" ui:"label=Cover site,hint=A real site Telegram traffic pretends to be. Unrecognised visitors are sent there.,show=protocol:mtproto"`
+	TPlatforms  []TurnablePlatformSpec `json:"t_platforms,omitempty"` // call platforms clients reach the server through
+	TRoutes     []TurnableRouteSpec    `json:"t_routes,omitempty"`    // where the tunnel leads, one entry per destination
+	TTarget     string                 `json:"t_target,omitempty"`    // older single destination, read as the route "main"
+	TSocket     string                 `json:"t_socket,omitempty"`
+
+	TSplit      bool              `json:"t_split,omitempty" ui:"label=One connection per destination,hint=Subscriptions list each destination on its own instead of one connection carrying all of them.,show=protocol:turnable"`
+	TGateway    string            `json:"t_gateway,omitempty" ui:"label=Gateway,hint=Address clients send traffic to as address or address:port. Empty uses the first host of this inbound.,show=protocol:turnable,advanced"`
+	TCloak      string            `json:"t_cloak,omitempty" ui:"label=Traffic disguise,hint=How the tunnel's packets look on the wire. srtp when empty.,options=|srtp|mask|none,show=protocol:turnable,advanced"`
+	TGrace      string            `json:"t_grace,omitempty" ui:"label=Reconnect grace,hint=How long a session that lost every connection waits for the client. 1m when empty.,show=protocol:turnable,advanced"`
+	TRetries    int               `json:"t_retries,omitempty" ui:"label=Retries before switching platform,hint=Failed attempts on one platform before the app tries the next. -1 never switches.,show=protocol:turnable,advanced"`
+	TRandomize  bool              `json:"t_randomize,omitempty" ui:"label=Shuffle equal priorities,hint=Apps pick at random among platforms of the same priority instead of in list order.,show=protocol:turnable,advanced"`
+	TPrivate    string            `json:"t_private,omitempty" ui:"label=Server private key,show=protocol:turnable,advanced"`
+	TPublic     string            `json:"t_public,omitempty" ui:"label=Server public key,show=protocol:turnable,advanced"`
+	TBill       bool              `json:"t_bill,omitempty" ui:"label=Count traffic toward limits,hint=Off by default, because a destination that is one of the panel's inbounds counts the same traffic again.,show=protocol:turnable"`
+	NaiveDest   string            `json:"naive_dest,omitempty" ui:"label=Site address,hint=Where visitors and failed logins are sent, as host:port. Usually your web server.,show=core:naive"`
+	NaiveTLS    bool              `json:"naive_dest_tls,omitempty" ui:"label=Site uses HTTPS,show=core:naive"`
+	NaiveSNI    string            `json:"naive_dest_sni,omitempty" ui:"label=Site server name,hint=Sent to the site over HTTPS. Empty uses the name the visitor asked for.,show=core:naive,advanced"`
+	NaiveSkip   bool              `json:"naive_dest_insecure,omitempty" ui:"label=Skip site certificate check,show=core:naive,advanced"`
+	NaiveProxy  string            `json:"naive_dest_proxy,omitempty" ui:"label=PROXY protocol to the site,hint=Tells the site the visitor's real address,options=|v1|v2,show=core:naive"`
+	NaiveHeader string            `json:"naive_ip_header,omitempty" ui:"label=Client IP header,hint=Header that carries the visitor's address to the site. Empty means X-Forwarded-For and none means no header.,show=core:naive"`
+	TJDest      string            `json:"trojan_dest,omitempty" ui:"label=Site address,hint=Where visitors and failed logins are sent once TLS is off, as host:port. Usually your web server.,show=core:trojan"`
+	TJTLS       bool              `json:"trojan_dest_tls,omitempty" ui:"label=Site uses HTTPS,show=core:trojan"`
+	TJSNI       string            `json:"trojan_dest_sni,omitempty" ui:"label=Site server name,hint=Sent to the site over HTTPS. Empty uses the name the visitor asked for.,show=core:trojan,advanced"`
+	TJSkip      bool              `json:"trojan_dest_insecure,omitempty" ui:"label=Skip site certificate check,show=core:trojan,advanced"`
+	TJProxy     string            `json:"trojan_dest_proxy,omitempty" ui:"label=PROXY protocol to the site,hint=Tells the site the visitor's real address,options=|v1|v2,show=core:trojan"`
+	TJIPHeader  string            `json:"trojan_ip_header,omitempty" ui:"label=Client IP header,hint=Reads visitors' HTTP requests and puts their address in this header, such as X-Forwarded-For. Empty passes the stream on untouched.,show=core:trojan"`
+	TJHeaders   map[string]string `json:"trojan_dest_headers,omitempty" ui:"label=Extra site headers,hint=Set on every request to the site. Like the client IP header this makes the daemon read HTTP.,show=core:trojan,advanced"`
+	TJBySNI     map[string]string `json:"trojan_sni_dest,omitempty" ui:"label=Site by server name,hint=A server name or *.example.com to host:port. Checked before ALPN and path.,show=core:trojan,advanced"`
+	TJByALPN    map[string]string `json:"trojan_alpn_dest,omitempty" ui:"label=Site by ALPN,hint=An ALPN such as h2 to host:port.,show=core:trojan,advanced"`
+	TJByPath    map[string]string `json:"trojan_path_dest,omitempty" ui:"label=Site by path,hint=A path prefix such as /blog to host:port. HTTP/1 only.,show=core:trojan,advanced"`
+	TJPlain     string            `json:"trojan_plain,omitempty" ui:"label=Plain HTTP visitors,hint=What someone speaking plain HTTP to this port gets. Empty closes the connection.,options=|site|redirect|nginx,show=core:trojan,advanced"`
+	TJMinTLS    string            `json:"trojan_tls_min,omitempty" ui:"label=Lowest TLS version,options=|1.2|1.3,show=core:trojan,advanced"`
+	TJCiphers   []string          `json:"trojan_ciphers,omitempty" ui:"label=TLS 1.2 cipher suites,hint=Go names such as TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256. TLS 1.3 suites are fixed.,show=core:trojan,advanced"`
+	TJCurves    []string          `json:"trojan_curves,omitempty" ui:"label=Key exchange groups,hint=X25519MLKEM768 X25519 P-256 P-384 or P-521 in order of preference,show=core:trojan,advanced"`
+	TJNoTicket  bool              `json:"trojan_no_tickets,omitempty" ui:"label=Turn off session tickets,show=core:trojan,advanced"`
+	TJUDPIdle   int               `json:"trojan_udp_timeout,omitempty" ui:"label=UDP idle timeout (s),hint=60 when empty,show=core:trojan,advanced"`
+	TJFastOpen  bool              `json:"trojan_fast_open,omitempty" ui:"label=TCP Fast Open,show=core:trojan,advanced"`
+	TJReuse     bool              `json:"trojan_reuse_port,omitempty" ui:"label=Reuse port,show=core:trojan,advanced"`
+	TJNagle     bool              `json:"trojan_nagle,omitempty" ui:"label=Keep Nagle's algorithm,show=core:trojan,advanced"`
+	TJNoAlive   bool              `json:"trojan_no_keepalive,omitempty" ui:"label=Turn off TCP keep-alive,show=core:trojan,advanced"`
+	WGAddress   string            `json:"wg_address,omitempty"` // a user's own tunnel address, filled in for client profiles
+	Auth        bool              `json:"auth,omitempty" ui:"label=Require auth,show=protocol:socks|http|mixed"`
+	UDP         bool              `json:"udp,omitempty"` // unused, socks inbounds always carry UDP
+	Mux         *Mux              `json:"mux,omitempty"`
+	Fragment    *Frag             `json:"fragment,omitempty"`
+	AcceptProxy bool              `json:"accept_proxy,omitempty"` // expect a PROXY protocol header, set when an edge sits in front
+	Guard       *Guard            `json:"guard,omitempty"`
 }
 
 // Guard defaults.

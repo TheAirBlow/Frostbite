@@ -38,7 +38,7 @@ const blurb: Record<string, string> = {
   xray: 'The reference VLESS/REALITY core. Adds and removes users without dropping connections.',
   singbox: 'Widest protocol range: Hysteria2, TUIC, AnyTLS, Naive, WireGuard and more. Users change live.',
   mtproto: 'A Telegram-only proxy. Each user gets their own secret, so usage and limits work per person. Pretends to be a visit to a real site.',
-  turnable: 'Hides a tunnel in a public VK call and leads it to one destination on this node, like a WireGuard inbound. Users change live.',
+  turnable: 'Hides tunnels inside VK and VK Teams calls and leads them to destinations on this node. Users change live.',
   naive: 'NaiveProxy and a real website in one: everyone who is not a proxy user is sent on to your site. Users change live, and a removed user is cut off at once.',
   trojan: 'A native trojan server and a real website in one, like upstream trojan: everyone who is not a trojan user is sent on to your site. Users change live, and a removed user is cut off at once.',
   edge: 'Shares port 443 between the other daemons on this node by reading the TLS server name. Optional decoy for everything else.',

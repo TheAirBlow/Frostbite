@@ -41,6 +41,7 @@ export const placeholderHints: Record<string, string> = {
 }
 
 export const remarkPlaceholders = ['node', 'country', 'flag', 'country_name', 'inbound', 'protocol', 'transport', 'security', 'user', 'host', 'port']
+export const platformNamePlaceholders = [...remarkPlaceholders, 'remark']
 // names with @ come from the inbound a Turnable destination leads to
 export const routeInboundPlaceholders = ['@inbound', '@remark', '@protocol', '@transport', '@security', '@node', '@country', '@flag', '@country_name', '@host', '@port']
 // inbound_remark is deprecated, {@remark} replaces it

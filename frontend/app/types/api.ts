@@ -670,14 +670,35 @@ export interface Quota {
   traffic_quota: number | null
 }
 
+// One call platform a Turnable client can reach the server through.
+export interface TurnablePlatform {
+  id: string
+  platform: string
+  name?: string
+  priority?: number
+  peers?: number
+  signaling_only?: boolean
+  // who may use it, everyone on the inbound when empty
+  squads?: number[]
+}
+
+// How a link that carries several destinations is named.
+export interface TurnableCombine {
+  strategy?: 'concat' | 'first' | 'force'
+  delimiter?: string
+  priority?: number
+  override?: string
+}
+
 // One place a Turnable tunnel can lead to.
 export interface TurnableRoute {
   id: string
   name?: string
   target: string
   socket: string
-  transport?: string
-  encryption?: string
+  combine?: TurnableCombine | null
+  // who may use it, everyone on the inbound when empty
+  squads?: number[]
   // what apps other than Turnable are given for this destination
   kind?: 'external' | 'inbound' | 'custom'
   inbound_id?: number

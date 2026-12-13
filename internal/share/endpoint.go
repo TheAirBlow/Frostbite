@@ -40,7 +40,7 @@ type Endpoint struct {
 // Upstream builds the client side description of an endpoint for one user.
 func Upstream(ep Endpoint, u spec.User) (spec.Upstream, error) {
 	in, h := ep.Inbound, ep.Host
-	addr, port := ep.address()
+	addr, port := ep.Address()
 	if addr == "" {
 		return spec.Upstream{}, fmt.Errorf("inbound %s has no address to advertise", in.Tag)
 	}
@@ -160,8 +160,8 @@ func hostOrAddr(h Host) string {
 	return h.Address
 }
 
-// address is where clients connect: the host's override, else the node and inbound.
-func (ep Endpoint) address() (string, int) {
+// Address is where clients connect: the host's override, else the node and inbound.
+func (ep Endpoint) Address() (string, int) {
 	addr, port := ep.Host.Address, ep.Host.Port
 	if addr == "" {
 		addr = ep.NodeAddress
@@ -182,7 +182,7 @@ func Placeholders(ep Endpoint, u spec.User) spec.Placeholders {
 	if sec == "" {
 		sec = "none"
 	}
-	addr, port := ep.address()
+	addr, port := ep.Address()
 	user := ep.Username
 	if user == "" {
 		user = u.Name
@@ -211,3 +211,6 @@ func Remark(ep Endpoint, u spec.User) string {
 
 // DefaultRemark is the remark of a host that has none.
 const DefaultRemark = "{node} {protocol}"
+
+// TunnelRemark is the default remark of a Turnable inbound, whose name has to tell servers on one node apart.
+const TunnelRemark = "{node} {inbound}"

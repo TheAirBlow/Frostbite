@@ -48,6 +48,7 @@ type Snapshot struct {
 
 	userByID     map[int64]db.User
 	inboundUsers map[int64][]int64 // inbound id -> user ids
+	userSquads   map[int64][]int64 // user id -> squad ids
 }
 
 // LoadTopology reads nodes, daemons, inbounds, hosts, outbounds and squad membership.
@@ -135,7 +136,7 @@ func (s *Snapshot) loadAccess(ctx context.Context, q *db.Queries) error {
 	}
 
 	serving := map[int64]bool{}
-	s.userByID = map[int64]db.User{}
+	s.userByID, s.userSquads = map[int64]db.User{}, map[int64][]int64{}
 	for _, u := range s.Users {
 		serving[u.ID] = true
 		s.userByID[u.ID] = u
@@ -145,6 +146,7 @@ func (s *Snapshot) loadAccess(ctx context.Context, q *db.Queries) error {
 		if !serving[us.UserID] {
 			continue
 		}
+		s.userSquads[us.UserID] = append(s.userSquads[us.UserID], us.SquadID)
 		for _, inID := range s.SquadInbounds[us.SquadID] {
 			key := [2]int64{inID, us.UserID}
 			if seen[key] {

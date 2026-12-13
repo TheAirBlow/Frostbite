@@ -267,8 +267,12 @@ func (s *Server) defaultHosts(ctx context.Context, in db.Inbound) []db.Host {
 	if in.Protocol == spec.ProtoForward {
 		return []db.Host{}
 	}
+	remark := share.DefaultRemark
+	if in.Protocol == spec.ProtoTurnable {
+		remark = share.TunnelRemark
+	}
 	h, err := s.Queries.CreateHost(ctx, db.CreateHostParams{
-		InboundID: in.ID, Remark: share.DefaultRemark, Alpn: []string{}, Enabled: true,
+		InboundID: in.ID, Remark: remark, Alpn: []string{}, Enabled: true,
 	})
 	if err != nil {
 		return []db.Host{}
